@@ -35,8 +35,8 @@ const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean)
 const plNames = () => [...new Set([...exP, ...files.flatMap((f) => f.pls)])];
 const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voice/i.test(n) ? "mic" : "music";
 const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
-let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%$/.exec(t || ""); el.replaceChildren();
-  if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%"; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
+let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%(.*)$/.exec(t || ""); el.replaceChildren();
+  if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%" + m[3]; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
   el.classList.toggle("hide", !t); el.classList.toggle("ld", !!t && /%|\.\.\./.test(t)); el.classList.toggle("pgs", !!m); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
 const DT = '<span class="dts"><span>.</span><span>.</span><span>.</span></span>';
 const bootStep = (t, p) => { $("boot").classList.remove("hide", "off", "err"); $("bt").innerHTML = t + DT; $("bp").style.width = p + "%"; };
@@ -79,11 +79,13 @@ async function fastGet(f, onP) {
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), CH = 512 * 1024, n = Math.ceil(size / CH), out = new Uint8Array(size); let next = 0, got = 0;
   const w = async () => { for (;;) { const i = next++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); if (!r.bytes) throw new Error("redirect"); out.set(r.bytes, i * CH); got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(5, n) }, w)); return out;
+  await Promise.all(Array.from({ length: Math.min(6, n) }, w)); return out;
 }
 async function fileBuf(f) {
-  status("Loading " + f.name + "..."); const onP = (a, t) => status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%`); let b;
-  try { b = await fastGet(f, onP); } catch (e) { b = await client.downloadMedia(f.msg, { progressCallback: onP }); }
+  status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast";
+  const onP = (a, t) => { const s = (Date.now() - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
+  let b;
+  try { b = await fastGet(f, onP); } catch (e) { console.warn("fast download failed", e); tag = "normal"; b = await client.downloadMedia(f.msg, { progressCallback: onP }); }
   status(); return b;
 }
 async function download(f) { const b = await fileBuf(f), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: f.mime })); a.download = f.name; a.click(); }
@@ -99,11 +101,29 @@ async function toFolder(ids, name) { for (const id of ids) { const f = byId(id);
 let UQ = [], uBusy = false, uOpen = false, uT;
 const curFolder = () => tab === "files" ? folder : tab === "photos" ? album : "";
 function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; drawU(); runU(); }
+async function fastUp(it) {
+  const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
+  if (n > 4000) throw new Error("toobig");
+  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0;
+  const w = async () => { for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
+    const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
+    const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
+    let ok = false; for (let a = 0; a < 3 && !ok; a++) { try { ok = await client.invoke(req); } catch (e) { if (a === 2) throw e; } }
+    if (!ok) throw new Error("part failed");
+    sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; drawU(); } };
+  await Promise.all(Array.from({ length: Math.min(6, n) }, w));
+  const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
+  const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
+  const r = await client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []), randomId: rnd() }));
+  const um = r.updates && r.updates.find((u) => u.message && u.message.id); return r.id || (um && um.message.id);
+}
 async function runU() {
   if (uBusy) return; uBusy = true;
   for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
-    try { const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } });
-      if (it.cx) { await client.deleteMessages("me", [m.id], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = "err"; }
+    try { let mid;
+      try { mid = await fastUp(it); } catch (e) { if (it.cx) throw e; console.warn("fast upload failed", e); it.sp = "";
+        const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } }); mid = m.id; }
+      if (it.cx) { if (mid) await client.deleteMessages("me", [mid], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = it.cx ? "cx" : "err"; }
     drawU(); }
   uBusy = false; await load();
   if (!UQ.some((i) => i.st === "err")) { clearTimeout(uT); uT = setTimeout(() => { if (!uBusy) { uOpen = false; UQ = []; drawU(); } }, 2200); }
@@ -114,7 +134,7 @@ function drawU() {
   const pct = Math.round((ok + (cur ? cur.p : 0)) / n * 100);
   el.classList.remove("hide");
   el.innerHTML = `<div class="row sp"><div><div class="t16" style="font-size:15px">${act ? `Uploading ${Math.min(ok + 1, n)} of ${n}` : "Upload complete"}</div><small>${act ? "Keep this page open until it finishes" : "Your files are saved in Telegram"}</small></div><button class="ib" data-a="uc">${ic("x", 20)}</button></div><div class="pbar"><div style="width:${pct}%"></div></div>` +
-    UQ.map((it, i) => `<div class="r"><span class="fi">${ic(KI[kind({ mime: it.file.type, name: it.file.name })], 22)}</span><div class="n f1"><b>${esc(it.file.name)}</b>${it.st === "up" ? `<div class="pbar"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${fmt(it.file.size * it.p)} of ${fmt(it.file.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting", ok: fmt(it.file.size), err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`}</div>${it.st === "ok" ? `<span class="chk">${ic("check", 14)}</span>` : it.st === "err" ? `<button class="bt" style="padding:5px 12px;font-size:12px" data-a="ur:${i}">Retry</button>` : it.st === "cx" ? "" : `<button class="ib" data-a="ux:${i}">${ic("x", 18)}</button>`}</div>`).join("");
+    UQ.map((it, i) => `<div class="r"><span class="fi">${ic(KI[kind({ mime: it.file.type, name: it.file.name })], 22)}</span><div class="n f1"><b>${esc(it.file.name)}</b>${it.st === "up" ? `<div class="pbar"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${fmt(it.file.size * it.p)} of ${fmt(it.file.size)}${it.sp ? " \u00b7 " + it.sp : ""}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting", ok: fmt(it.file.size), err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`}</div>${it.st === "ok" ? `<span class="chk">${ic("check", 14)}</span>` : it.st === "err" ? `<button class="bt" style="padding:5px 12px;font-size:12px" data-a="ur:${i}">Retry</button>` : it.st === "cx" ? "" : `<button class="ib" data-a="ux:${i}">${ic("x", 18)}</button>`}</div>`).join("");
 }
 
 /* ---------- modals ---------- */
