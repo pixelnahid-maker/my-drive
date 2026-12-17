@@ -19,7 +19,7 @@ const P = {
   grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
-const KI = { photo: "photo", video: "video", audio: "music", doc: "doc" }, KN = { photo: "Photos", video: "Videos", doc: "Docs", audio: "Audio" }, KC = { photo: "#dbeafe", video: "#93c5fd", doc: "#3b82f6", audio: "#1d4ed8" };
+const KI = { photo: "photo", video: "video", audio: "music", doc: "doc" }, KN = { photo: "Photos", video: "Videos", doc: "Docs", audio: "Audio" }, KC = { photo: "#1e3a8a", video: "#2563eb", doc: "#60a5fa", audio: "#93c5fd" };
 const kind = (f) => /^image/.test(f.mime) || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name) ? "photo" : /^video/.test(f.mime) || /\.(mp4|mkv|mov|webm|avi)$/i.test(f.name) ? "video" : /^audio/.test(f.mime) || /\.(mp3|wav|m4a|ogg|aac)$/i.test(f.name) ? "audio" : "doc";
 const fmt = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.ceil(b / 1e3) + " KB";
 const fmtT = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
@@ -153,11 +153,11 @@ function homeV() {
   ks.forEach((k) => { const l = sum ? tot[k] / sum * C : 0; if (l > 0) { arcs += `<circle cx="32" cy="32" r="26" fill="none" stroke="${KC[k]}" stroke-width="10" stroke-dasharray="${Math.max(l - (l < C - 1 ? 3 : 0), 1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 32 32)"/>`; off += l; } });
   const big = sum >= 1e9 ? [(sum / 1e9).toFixed(1), "GB"] : [(sum / 1e6).toFixed(0), "MB"], h = new Date().getHours();
   return `<div class="row sp hd"><div><small>${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}</small><b>My Drive</b></div><button class="av" data-a="tab:profile">${esc(me.i)}</button></div>
-  <div class="sc"><div class="ring"><svg width="100" height="100" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#2b3a50" stroke-width="10"/>${arcs}</svg><div>${big[0]}<small>${big[1]}</small></div></div>
+  <div class="sc"><div class="ring"><svg width="100" height="100" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#e4ecfb" stroke-width="10"/>${arcs}</svg><div>${big[0]}<small>${big[1]}</small></div></div>
   <div class="lg">${ks.map((k) => `<div><span style="color:${KC[k]};display:flex">${ic(KI[k], 17)}</span><span>${KN[k]}</span><em>${fmt(tot[k])}</em></div>`).join("")}</div></div>
   <div class="qa"><button data-a="up"><i>${ic("up", 22)}</i>Upload</button><button data-a="nf"><i>${ic("fplus", 22)}</i>Folder</button><button data-a="sw"><i>${ic("share", 22)}</i>Share</button><button data-a="sr"><i>${ic("search", 22)}</i>Search</button></div>
   <div class="tl"><button data-a="tab:photos">${ic("photo", 22)}<b>Photos</b><small>${cnt.photo} items</small></button><button data-a="cat:video">${ic("video", 22)}<b>Videos</b><small>${cnt.video} items</small></button><button data-a="cat:doc">${ic("doc", 22)}<b>Documents</b><small>${cnt.doc} items</small></button><button data-a="tab:audio">${ic("music", 22)}<b>Audio</b><small>${cnt.audio} items</small></button></div>
-  <div class="lb2" style="color:#0f172a">Recent</div>${files.length ? `<div class="cd">${files.slice(0, 5).map(rowF).join("")}</div>` : emp("folder", "No files yet", "Upload your first file and it will be saved in your Telegram.", "Upload files")}`;
+  ${files.length ? `<div class="lb2" style="color:#0f172a">Recent</div><div class="cd">${files.slice(0, 5).map(rowF).join("")}</div>` : ""}`;
 }
 function filesV() {
   const l = files.filter((f) => (!folder || f.folder === folder) && (!cat || f.kind === cat) && hit(f));
