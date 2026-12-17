@@ -1,0 +1,273 @@
+import { TelegramClient, Api } from "telegram";
+import { StringSession } from "telegram/sessions";
+import { CustomFile } from "telegram/client/uploads";
+import { Buffer } from "buffer";
+
+const API_ID = Number(import.meta.env.VITE_API_ID), API_HASH = import.meta.env.VITE_API_HASH, TAG = "#mydrive", OLD = "#telefy";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const P = {
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z", folder: "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  fplus: "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 10v6 M9 13h6", photo: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M9 9.5h.01",
+  video: "M3 6h12v12H3z M15 10l6-3v10l-6-3z", doc: "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6", music: "M9 18V5l11-2v13 M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3z M20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z",
+  mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M6 11a6 6 0 0 0 12 0 M12 17v4", up: "M12 16V4 M7 9l5-5 5 5 M4 20h16", down: "M12 4v12 M7 11l5 5 5-5 M4 20h16",
+  share: "M12 3v12 M7 8l5-5 5 5 M5 12v8h14v-8", trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-5-5",
+  plus: "M12 5v14 M5 12h14", check: "M5 12l5 5 9-10", back: "M19 12H5 M11 6l-6 6 6 6", dots: "M12 5h.01 M12 12h.01 M12 19h.01", play: "M7 4v16l13-8z", pause: "M8 5v14 M16 5v14",
+  prev: "M19 5v14L9 12z M5 5v14", next: "M5 5v14l10-7z M19 5v14", shuf: "M16 3h5v5 M4 20 21 3 M21 16v5h-5 M15 15l6 6 M4 4l5 5", heart: "M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z",
+  head: "M4 14v-2a8 8 0 0 1 16 0v2 M4 14h4v6H4z M16 14h4v6h-4z", lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8h.01",
+  out: "M10 4H5v16h5 M16 8l4 4-4 4 M20 12H9", chev: "M9 6l6 6-6 6", x: "M6 6l12 12 M18 6 6 18", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
+};
+const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
+const KI = { photo: "photo", video: "video", audio: "music", doc: "doc" }, KN = { photo: "Photos", video: "Videos", doc: "Docs", audio: "Audio" }, KC = { photo: "#dbeafe", video: "#93c5fd", doc: "#3b82f6", audio: "#1d4ed8" };
+const kind = (f) => /^image/.test(f.mime) || /\.(jpe?g|png|gif|webp|heic)$/i.test(f.name) ? "photo" : /^video/.test(f.mime) || /\.(mp4|mkv|mov|webm|avi)$/i.test(f.name) ? "video" : /^audio/.test(f.mime) || /\.(mp3|wav|m4a|ogg|aac)$/i.test(f.name) ? "audio" : "doc";
+const fmt = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.ceil(b / 1e3) + " KB";
+const fmtT = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const dlabel = (d) => { const t = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : d.toLocaleDateString("en", { month: "long", year: "numeric" }); };
+const cap = (fo, pl) => TAG + (fo ? "\nf:" + fo : "") + (pl.length ? "\np:" + pl.join("|") : "");
+
+let files = [], tab = "home", cat = "", folder = "", q = "", pSeg = "all", album = "", aSeg = "tracks", curPl = "", me = { n: "User", p: "", i: "U" };
+const sel = new Set(), ex = new Set(JSON.parse(localStorage.getItem("ex") || "[]")), exP = new Set(JSON.parse(localStorage.getItem("exP") || "[]"));
+const saveEx = () => { localStorage.setItem("ex", JSON.stringify([...ex])); localStorage.setItem("exP", JSON.stringify([...exP])); };
+const byId = (id) => files.find((f) => f.id === Number(id));
+const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean), ...ex])];
+const plNames = () => [...new Set([...exP, ...files.flatMap((f) => f.pls)])];
+const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voice/i.test(n) ? "mic" : "music";
+const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
+let stT; const status = (t) => { clearTimeout(stT); $("st").textContent = t || ""; $("st").classList.toggle("hide", !t); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
+const client = new TelegramClient(new StringSession(localStorage.getItem("session") || ""), API_ID, API_HASH, { connectionRetries: 5 });
+
+/* ---------- login ---------- */
+const lgo = (t, s) => `<div class="lg1">${ic("cloud", 32)}</div><div style="text-align:center"><div class="t18" style="font-size:22px">${t}</div><small style="font-size:13px">${s}</small></div>`;
+function step(html, get) {
+  return new Promise((res) => {
+    $("boot").classList.add("hide"); $("login").innerHTML = html; $("login").classList.remove("hide");
+    const i = $("login").querySelector("input"); if (i) i.focus();
+    $("go").onclick = () => { const v = get(); if (v) res(v); };
+  });
+}
+const back = `<button class="bk" data-a="rl" style="align-self:flex-start">${ic("back", 19)}</button>`;
+const pPhone = () => step(`${lgo("My Drive", "Your Telegram, your cloud")}<div class="lc"><label>Telegram phone number</label><div class="row"><select id="cc"><option>+880</option><option>+91</option><option>+92</option><option>+1</option><option>+44</option><option>+971</option><option>+966</option></select><input id="ph" class="f1" inputmode="tel" placeholder="1712 345678"></div><button id="go" class="bt p">Continue</button></div><small style="display:flex;gap:6px;align-items:center">${ic("lock", 14)}Your files stay in your own Telegram account</small>`, () => { const n = $("ph").value.replace(/\D/g, ""); return n ? $("cc").value + n : ""; });
+const pCode = () => step(`${back}<div style="align-self:flex-start"><div class="t18" style="font-size:20px">Enter code</div><small style="font-size:13px">We sent a code to your Telegram app</small></div><div class="lc"><div class="cbs">${[0, 1, 2, 3, 4].map(() => '<input class="cb" inputmode="numeric" maxlength="1">').join("")}</div><button id="go" class="bt p">Continue</button></div>`, () => { const c = [...document.querySelectorAll(".cb")].map((i) => i.value).join(""); return c.length >= 5 ? c : ""; });
+const pPass = () => step(`${back}<div style="align-self:flex-start"><div class="t18" style="font-size:20px">Enter password</div><small style="font-size:13px">Your Telegram two-step password</small></div><div class="lc"><div class="pw"><input id="pw" type="password" autocomplete="off"><button data-a="eye">${ic("eye", 19)}</button></div><button id="go" class="bt p">Log in</button></div>`, () => $("pw").value);
+async function login() {
+  await client.start({ phoneNumber: pPhone, phoneCode: pCode, password: pPass, onError: (e) => alert(e.message) });
+  localStorage.setItem("session", client.session.save()); $("login").classList.add("hide");
+}
+
+/* ---------- data ---------- */
+async function load() {
+  status("Loading...");
+  const [m1, m2] = await Promise.all([client.getMessages("me", { search: TAG, limit: 500 }), client.getMessages("me", { search: OLD, limit: 500 })]), ms = [...m1, ...m2];
+  files = ms.filter((m) => m.document).map((m) => {
+    const d = m.document, at = d.attributes, a = at.find((x) => x.fileName), t = at.find((x) => x.duration !== undefined), txt = m.message || "";
+    const f = { id: m.id, msg: m, name: a ? a.fileName : "file", size: Number(d.size), mime: d.mimeType || "", date: new Date(m.date * 1000), dur: t ? Math.round(t.duration) : 0,
+      folder: ((txt.match(/^f:(.*)$/m) || [])[1] || txt.split("\n")[0].replace(TAG, "").replace(OLD, "")).trim(), pls: ((txt.match(/^p:(.*)$/m) || [])[1] || "").split("|").filter(Boolean) };
+    f.kind = kind(f); return f;
+  }).sort((a, b) => b.date - a.date);
+  status(); render();
+}
+async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl) }); f.folder = fo; f.pls = pl; }
+async function fileBuf(f) { status("Loading " + f.name + "..."); const b = await client.downloadMedia(f.msg, { progressCallback: (a, t) => status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%`) }); status(); return b; }
+async function download(f) { const b = await fileBuf(f), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: f.mime })); a.download = f.name; a.click(); }
+async function shareFiles(list) {
+  const fs = []; for (const f of list) fs.push(new File([await fileBuf(f)], f.name, { type: f.mime || "application/octet-stream" }));
+  if (navigator.canShare && navigator.canShare({ files: fs })) { try { await navigator.share({ files: fs }); } catch (e) {} }
+  else { status("Sharing is not supported in this browser, downloading instead"); list.forEach(download); }
+}
+async function del(ids) { for (const id of ids) await client.deleteMessages("me", [id], { revoke: true }); sel.clear(); document.querySelectorAll(".vw").forEach((e) => e.remove()); await load(); }
+async function toFolder(ids, name) { for (const id of ids) { const f = byId(id); status("Updating..."); await setCap(f, name, f.pls); } sel.clear(); status(); render(); }
+
+/* ---------- upload queue ---------- */
+let UQ = [], uBusy = false, uOpen = false;
+const curFolder = () => tab === "files" ? folder : tab === "photos" ? album : "";
+function enqueue(list) { const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; drawU(); runU(); }
+async function runU() {
+  if (uBusy) return; uBusy = true;
+  for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
+    try { const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, progressCallback: (p) => { it.p = p; drawU(); } });
+      if (it.cx) { await client.deleteMessages("me", [m.id], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = "err"; }
+    drawU(); }
+  uBusy = false; await load();
+}
+function drawU() {
+  const el = $("up"); if (!uOpen || !UQ.length) { el.classList.add("hide"); return; }
+  const n = UQ.length, ok = UQ.filter((i) => i.st === "ok").length, act = UQ.some((i) => i.st === "up" || i.st === "wait"), cur = UQ.find((i) => i.st === "up");
+  const pct = Math.round((ok + (cur ? cur.p : 0)) / n * 100);
+  el.classList.remove("hide");
+  el.innerHTML = `<div class="row sp"><div><div class="t16" style="font-size:15px">${act ? `Uploading ${Math.min(ok + 1, n)} of ${n}` : "Upload complete"}</div><small>${act ? "Keep this page open until it finishes" : "Your files are saved in Telegram"}</small></div><button class="ib" data-a="uc">${ic("x", 20)}</button></div><div class="pbar"><div style="width:${pct}%"></div></div>` +
+    UQ.map((it, i) => `<div class="r"><span class="fi">${ic("doc", 22)}</span><div class="n f1"><b>${esc(it.file.name)}</b>${it.st === "up" ? `<div class="pbar"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${fmt(it.file.size * it.p)} of ${fmt(it.file.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting", ok: fmt(it.file.size), err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`}</div>${it.st === "ok" ? `<span class="chk">${ic("check", 14)}</span>` : it.st === "err" ? `<button class="bt" style="padding:5px 12px;font-size:12px" data-a="ur:${i}">Retry</button>` : it.st === "cx" ? "" : `<button class="ib" data-a="ux:${i}">${ic("x", 18)}</button>`}</div>`).join("");
+}
+
+/* ---------- modals ---------- */
+const closeM = () => document.querySelectorAll(".md").forEach((e) => e.remove());
+function modal(html, c) { closeM(); const d = document.createElement("div"); d.className = "md" + (c ? " c" : ""); d.innerHTML = `<div class="${c ? "dg" : "sh"}">${c ? "" : '<div class="grab"></div>'}${html}</div>`; d.onclick = (e) => { if (e.target === d) closeM(); }; document.body.append(d); return d; }
+function nameD(title, label, ok) {
+  modal(`<div class="t16">${title}</div><input class="in" id="nm" placeholder="Name">${label ? `<label class="row" style="font-size:13px"><input type="checkbox" id="ck" checked>${label}</label>` : ""}<div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt p" data-a="hx:${reg(() => { const v = $("nm").value.trim(); if (!v) return; const c = $("ck") && $("ck").checked; closeM(); ok(v, c); })}">Create</button></div>`, 1); $("nm").focus();
+}
+const confirmD = (t, s, label, fn) => modal(`<div class="t16">${t}</div><small style="font-size:13px">${s}</small><div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt d" data-a="hx:${reg(() => { closeM(); fn(); })}">${label}</button></div>`, 1);
+const mrow = (i, t, fn, c) => `<button class="mr ${c || ""}" data-a="hx:${reg(fn)}">${ic(i, 20)}${t}</button>`;
+function albumSheet(ids) {
+  modal(`<div class="t16">Add to album</div>${folders().map((n) => mrow("folder", esc(n), () => { closeM(); toFolder(ids, n); })).join("")}${mrow("plus", "New album", () => nameD("New album", "", (n) => { ex.add(n); saveEx(); toFolder(ids, n); }))}`);
+}
+function plSheet(f, cur = new Set(f.pls)) {
+  modal(`<div class="t16">Add to playlist</div><small>${esc(f.name)}</small>${plNames().map((n) => `<button class="mr" data-a="hx:${reg(() => { cur.has(n) ? cur.delete(n) : cur.add(n); plSheet(f, cur); })}">${ic(plIcon(n), 20)}${esc(n)}<span class="cbx ${cur.has(n) ? "on" : ""}">${cur.has(n) ? ic("check", 15) : ""}</span></button>`).join("")}<div class="row sp" style="margin-top:6px"><button class="bt" style="background:none;color:#2563eb;padding:0" data-a="hx:${reg(() => nameD("New playlist", "", (n) => { exP.add(n); saveEx(); cur.add(n); plSheet(f, cur); }))}">${ic("plus", 16)}New playlist</button><button class="bt p" data-a="hx:${reg(async () => { closeM(); await setCap(f, f.folder, [...cur]); render(); })}">Done</button></div>`);
+}
+function shareSheet(list) {
+  modal(`<div class="row"><span class="fi">${ic(KI[list[0].kind], 30)}</span><div class="f1"><div class="t16" style="font-size:15px">${list.length > 1 ? list.length + " files" : esc(list[0].name)}</div><small>${fmt(list.reduce((a, f) => a + f.size, 0))}</small></div></div><div class="note">${ic("info", 17)}<span>Send ${list.length > 1 ? "these files" : "this file"} directly with your phone's share menu, for example to WhatsApp or Facebook.</span></div><button class="bt p" data-a="hx:${reg(() => { closeM(); shareFiles(list); })}">${ic("share", 18)}Share file</button>`);
+}
+const delD = (ids) => confirmD(ids.length > 1 ? "Delete files?" : "Delete file?", "This removes it from your Telegram account.", "Delete", () => del(ids));
+function menu(f) {
+  modal(`<div class="t16" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</div>` +
+    (f.kind === "audio" ? mrow("list", "Add to playlist", () => plSheet(f)) + (curPl && aSeg === "pls" ? mrow("x", "Remove from playlist", async () => { closeM(); await setCap(f, f.folder, f.pls.filter((n) => n !== curPl)); render(); }) : "") : "") +
+    (f.kind === "photo" || f.kind === "video" ? mrow("fplus", "Add to album", () => albumSheet([f.id])) : "") + mrow("share", "Share", () => shareSheet([f])) + mrow("down", "Download", () => { closeM(); download(f); }) + mrow("trash", "Delete", () => delD([f.id]), "r2"));
+}
+
+/* ---------- player ---------- */
+const AU = new Audio(), aC = new Map(); let Q = [], qi = 0, playing = false;
+AU.ontimeupdate = () => drawMP(); AU.onended = () => nextT(1);
+AU.onplay = () => { playing = true; drawMP(); render(); }; AU.onpause = () => { playing = false; drawMP(); render(); };
+async function playQ(list, i) { Q = list; qi = i; await loadPlay(); }
+async function loadPlay() {
+  const f = Q[qi]; if (!f) return;
+  try { let u = aC.get(f.id); if (!u) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "audio/mpeg" })); aC.set(f.id, u); } AU.src = u; await AU.play(); } catch (e) { status(e.message); }
+  drawMP();
+}
+const nextT = (d) => { if (!Q.length) return; qi = (qi + d + Q.length) % Q.length; loadPlay(); };
+function drawMP() {
+  const el = $("mp"), f = Q[qi]; if (!f) { el.classList.add("hide"); return; } el.classList.remove("hide");
+  const t = f.dur || AU.duration || 0;
+  el.innerHTML = `<div class="row"><div class="ic" style="width:38px;height:38px;background:#334155;color:#bfdbfe">${ic("music", 19)}</div><div class="f1"><b>${esc(f.name)}</b><small>${fmtT(AU.currentTime)} / ${fmtT(t)}</small></div><button data-a="mb">${ic("prev", 20)}</button><button class="pl" data-a="mt">${ic(playing ? "pause" : "play", 19)}</button><button data-a="mn">${ic("next", 20)}</button></div><div class="pg"><div style="width:${t ? Math.min(100, AU.currentTime / t * 100) : 0}%"></div></div>`;
+}
+
+/* ---------- views ---------- */
+const emp = (i, t, s, b) => `<div class="emp"><div class="ic">${ic(i, 32)}</div><b>${t}</b>${s}${b ? `<button class="bt p" data-a="up" style="margin-top:4px">${ic("up", 18)}${b}</button>` : ""}</div>`;
+const srch = (ph) => `<div class="row"><input class="sb f1" id="q" placeholder="${ph}" value="${esc(q)}"><button class="pb" data-a="up">${ic("up", 20)}</button></div>`;
+const seg = (it, cur, a) => `<div class="seg">${it.map(([k, i, l]) => `<button class="${k === cur ? "on" : ""}" data-a="${a}:${k}">${ic(i, 20)}${l}</button>`).join("")}</div>`;
+const rowF = (f) => `<div class="r" data-a="op:${f.id}"><span class="fi">${ic(KI[f.kind], 24)}</span><div class="n f1"><b>${esc(f.name)}</b><small>${fmt(f.size)}${f.folder ? " · " + esc(f.folder) : ""}</small></div><button class="ib" data-a="sh:${f.id}">${ic("share", 18)}</button><button class="ib" data-a="dl:${f.id}">${ic("down", 18)}</button><button class="ib" data-a="rm:${f.id}">${ic("trash", 18)}</button></div>`;
+const hit = (f) => f.name.toLowerCase().includes(q.toLowerCase());
+
+function homeV() {
+  const ks = ["photo", "video", "doc", "audio"], tot = {}, cnt = {}; ks.forEach((k) => { tot[k] = 0; cnt[k] = 0; }); files.forEach((f) => { tot[f.kind] += f.size; cnt[f.kind]++; });
+  const sum = ks.reduce((a, k) => a + tot[k], 0), C = 163.4; let off = 0, arcs = "";
+  ks.forEach((k) => { const l = sum ? tot[k] / sum * C : 0; if (l > 0) { arcs += `<circle cx="32" cy="32" r="26" fill="none" stroke="${KC[k]}" stroke-width="10" stroke-dasharray="${Math.max(l - (l < C - 1 ? 3 : 0), 1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 32 32)"/>`; off += l; } });
+  const big = sum >= 1e9 ? [(sum / 1e9).toFixed(1), "GB"] : [(sum / 1e6).toFixed(0), "MB"], h = new Date().getHours();
+  return `<div class="row sp hd"><div><small>${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}</small><b>My Drive</b></div><button class="av" data-a="tab:profile">${esc(me.i)}</button></div>
+  <div class="sc"><div class="ring"><svg width="100" height="100" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#2b3a50" stroke-width="10"/>${arcs}</svg><div>${big[0]}<small>${big[1]}</small></div></div>
+  <div class="lg">${ks.map((k) => `<div><span style="color:${KC[k]};display:flex">${ic(KI[k], 17)}</span><span>${KN[k]}</span><em>${fmt(tot[k])}</em></div>`).join("")}</div></div>
+  <div class="qa"><button data-a="up"><i>${ic("up", 22)}</i>Upload</button><button data-a="nf"><i>${ic("fplus", 22)}</i>Folder</button><button data-a="sw"><i>${ic("share", 22)}</i>Share</button><button data-a="sr"><i>${ic("search", 22)}</i>Search</button></div>
+  <div class="tl"><button data-a="tab:photos">${ic("photo", 22)}<b>Photos</b><small>${cnt.photo} items</small></button><button data-a="cat:video">${ic("video", 22)}<b>Videos</b><small>${cnt.video} items</small></button><button data-a="cat:doc">${ic("doc", 22)}<b>Documents</b><small>${cnt.doc} items</small></button><button data-a="tab:audio">${ic("music", 22)}<b>Audio</b><small>${cnt.audio} items</small></button></div>
+  <div class="lb2" style="color:#0f172a">Recent</div>${files.length ? `<div class="cd">${files.slice(0, 5).map(rowF).join("")}</div>` : emp("folder", "No files yet", "Upload your first file and it will be saved in your Telegram.", "Upload files")}`;
+}
+function filesV() {
+  const l = files.filter((f) => (!folder || f.folder === folder) && (!cat || f.kind === cat) && hit(f));
+  return srch("Search in My Drive") + seg([["", "grid", "All"], ["photo", "photo", "Photos"], ["video", "video", "Videos"], ["doc", "doc", "Docs"], ["audio", "music", "Audio"]], cat, "cat") +
+    `<div class="ch"><button class="${folder ? "" : "on"}" data-a="fo:~">All folders</button>${folders().map((n) => `<button class="${n === folder ? "on" : ""}" data-a="fo:${esc(n)}">${ic("folder", 15)}${esc(n)}</button>`).join("")}</div>` +
+    (l.length ? `<div class="cd">${l.map(rowF).join("")}</div>` : emp("folder", "No files yet", "Upload your first file and it will be saved in your Telegram.", "Upload files"));
+}
+function photosV() {
+  const all = files.filter((f) => f.kind === "photo" || f.kind === "video"), als = folders().filter((n) => all.some((f) => f.folder === n) || ex.has(n));
+  let h = srch("Search photos") + seg([["all", "grid", "All"], ["photo", "photo", "Photos"], ["video", "video", "Videos"], ["album", "folder", "Albums"]], pSeg, "ps") +
+    `<div class="row sp"><span class="lb2">Albums</span><button class="plus" data-a="nal">${ic("plus", 17)}</button></div>` +
+    (als.length ? `<div class="g2">${als.map((n) => `<button class="alc ${n === album ? "on" : ""}" data-a="al:${esc(n)}">${ic("folder", 22)}<span><b>${esc(n)}</b><small>${all.filter((f) => f.folder === n).length} items</small></span></button>`).join("")}</div>` : "");
+  if (pSeg === "album") return h;
+  const l = all.filter((f) => (pSeg === "all" || f.kind === pSeg) && (!album || f.folder === album) && hit(f));
+  if (!l.length) return h + emp("photo", "No photos yet", "Photos and videos will show up here.");
+  let last = ""; l.forEach((f, i) => { const d = dlabel(f.date); if (d !== last) { if (i) h += "</div>"; h += `<div class="gh">${d}</div><div class="g">`; last = d; }
+    h += `<button class="${sel.has(f.id) ? "sel" : ""}" data-a="ph:${f.id}" data-t="${f.id}"><i class="pi">${ic(KI[f.kind], 26)}</i>${f.kind === "video" ? `<span class="bd">${f.dur ? fmtT(f.dur) : "video"}</span>` : ""}${sel.has(f.id) ? `<span class="ck">${ic("check", 13)}</span>` : ""}</button>`; });
+  h += "</div>";
+  if (sel.size) h += `<div class="selb"><span>${sel.size} selected</span><span><button data-a="ssh">${ic("share", 19)}</button><button data-a="sdl">${ic("down", 19)}</button><button data-a="sab">${ic("fplus", 19)}</button><button data-a="srm">${ic("trash", 19)}</button><button data-a="scl">${ic("x", 19)}</button></span></div>`;
+  return h;
+}
+const trackRow = (f) => { const on = Q[qi] && Q[qi].id === f.id; return `<div class="r" data-a="pp:${f.id}"><div class="ic ${on ? "on" : ""}">${ic(on && playing ? "pause" : /voice/i.test(f.name) ? "mic" : "music", 21)}</div><div class="n f1"><b ${on ? 'class="bl"' : ""}>${esc(f.name)}</b><small>${f.dur ? fmtT(f.dur) + " · " : ""}${fmt(f.size)}</small></div><button class="ib" data-a="pm:${f.id}">${ic("dots", 19)}</button></div>`; };
+const trackList = () => files.filter((f) => f.kind === "audio" && hit(f) && (!curPl || aSeg !== "pls" || f.pls.includes(curPl)));
+function audioV() {
+  let h = srch("Search audio") + `<div class="seg2"><button class="${aSeg === "tracks" ? "on" : ""}" data-a="as:tracks">Tracks</button><button class="${aSeg === "pls" ? "on" : ""}" data-a="as:pls">Playlists</button></div>`;
+  if (aSeg === "pls" && !curPl) { const ns = plNames();
+    return h + `<div class="row sp"><span class="lb2">${ns.length} playlist${ns.length === 1 ? "" : "s"}</span><button class="plus" data-a="npl">${ic("plus", 17)}</button></div>` +
+      (ns.length ? `<div class="g2">${ns.map((n) => `<button class="plc" data-a="pl:${esc(n)}"><i>${ic(plIcon(n), 21)}</i><b style="font-size:14px;font-weight:500">${esc(n)}</b><small>${files.filter((f) => f.pls.includes(n)).length} tracks</small></button>`).join("")}</div>` : emp("list", "No playlists yet", "Tap + to create your first playlist.")); }
+  const l = trackList(), sz = fmt(l.reduce((a, f) => a + f.size, 0));
+  if (aSeg === "pls") h += `<div class="row"><button class="bk" data-a="plb">${ic("back", 19)}</button><div class="f1"><div class="t18">${esc(curPl)}</div><small>${l.length} tracks · ${sz}</small></div></div><div class="row"><button class="bt p f1" data-a="pa">${ic("play", 16)}Play all</button><button class="bt f1" data-a="shuf">${ic("shuf", 16)}Shuffle</button></div>`;
+  else h += `<div class="row sp"><div><b style="font-size:14px">${l.length} tracks</b><br><small>${sz}</small></div><div class="row"><button class="bk" data-a="shuf">${ic("shuf", 18)}</button><button class="bt d" data-a="pa" style="padding:10px 16px">${ic("play", 16)}Play all</button></div></div>`;
+  return h + (l.length ? `<div class="cd">${l.map(trackRow).join("")}</div>` : emp("music", "No audio yet", "Songs and voice notes will show up here."));
+}
+function profileV() {
+  const tot = files.reduce((a, f) => a + f.size, 0), r = (i, t, s) => `<div class="pr">${ic(i, 22)}<div><b>${t}</b><small>${s}</small></div><span class="cv">${ic("chev", 18)}</span></div>`;
+  return `<div class="row"><button class="bk" data-a="tab:home">${ic("back", 19)}</button><div class="t16">Profile</div></div><div class="pc"><div class="av2">${esc(me.i)}</div><div><b>${esc(me.n)}</b><small>${esc(me.p)}</small></div></div>
+  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.0")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
+}
+const cache = new Map();
+async function thumb(btn) {
+  const f = byId(btn.dataset.t); if (!f) return;
+  try { let u = cache.get(f.id); if (!u) { const b = await client.downloadMedia(f.msg, { thumb: 0 }); if (!b || !b.length) return; u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); }
+    btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) {}
+}
+function render(keep) {
+  $("nav").innerHTML = [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="${tab === t[0] ? "on" : ""}">${ic(t[1], 20)}${t[2]}</button>`).join("");
+  $("v").innerHTML = { home: homeV, files: filesV, photos: photosV, audio: audioV, profile: profileV }[tab]();
+  if (tab === "photos") { const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target); } })); document.querySelectorAll(".g button").forEach((b) => io.observe(b)); }
+  if (keep) { const i = $("q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
+  drawMP();
+}
+
+/* ---------- viewer ---------- */
+const iC = new Map(), closeV = () => document.querySelectorAll(".vw").forEach((e) => e.remove());
+function viewer(id) {
+  const l = files.filter((f) => f.kind === "photo"); let i = l.findIndex((f) => f.id === Number(id)), x0 = 0; const el = document.createElement("div"); el.className = "vw"; document.body.append(el);
+  const draw = async () => {
+    const f = l[i];
+    el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im">Loading...</div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
+    try { let u = iC.get(f.id); if (!u && f.size < 30e6) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" })); iC.set(f.id, u); }
+      const im = $("im"); if (im && el.isConnected && l[i] === f) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {}
+  };
+  el.ontouchstart = (e) => { x0 = e.touches[0].clientX; }; el.ontouchend = (e) => { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 70) { i = Math.max(0, Math.min(l.length - 1, i + (dx < 0 ? 1 : -1))); draw(); } };
+  draw();
+}
+function details(id) {
+  const f = byId(id), ext = (f.name.split(".").pop() || "file").toLowerCase(), el = document.createElement("div"); el.className = "vw lt";
+  const kv = [["Type", ext === "pdf" ? "PDF document" : ext.toUpperCase() + " file"], ["Folder", f.folder || "None"], ["Added", f.date.toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" }) + ", " + f.date.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })]];
+  el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><b class="f1 t16">Details</b></div><div class="dt"><div class="big">${ic(KI[f.kind], 44)}</div><b class="t18" style="text-align:center;word-break:break-all">${esc(f.name)}</b><small>${fmt(f.size)}</small></div><div class="row"><button class="bt p f1" data-a="dl:${f.id}">${ic("down", 18)}Download</button><button class="bt f1" data-a="sh:${f.id}">${ic("share", 18)}Share</button></div><div class="cd">${kv.map((k) => `<div class="kv"><span>${k[0]}</span><span>${esc(k[1])}</span></div>`).join("")}</div><button class="del" data-a="rm:${f.id}">${ic("trash", 18)}Delete file</button>`;
+  document.body.append(el);
+}
+
+/* ---------- actions ---------- */
+let hold = 0, held = false;
+const act = {
+  tab: (x) => { tab = x; q = ""; if (x !== "photos") sel.clear(); render(); window.scrollTo(0, 0); }, up: () => $("fi").click(), cm: closeM, vc: closeV, rl: () => location.reload(),
+  hx: (x) => { const fn = H.get(Number(x)); if (fn) fn(); }, eye: () => { const i = $("pw"); i.type = i.type === "password" ? "text" : "password"; },
+  nf: () => nameD("New folder", "", (n) => { ex.add(n); saveEx(); folder = n; tab = "files"; render(); status("New files will go into: " + n); }),
+  cat: (x) => { cat = x; tab = "files"; render(); }, fo: (x) => { folder = x === "~" ? "" : x; render(); },
+  sr: () => { tab = "files"; render(); $("q").focus(); }, sw: () => { tab = "files"; render(); status("Tap the share icon on any file"); },
+  op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "audio" ? act.pp(x) : details(x); },
+  sh: (x) => shareSheet([byId(x)]), dl: (x) => download(byId(x)).catch((e) => status(e.message)), rm: (x) => delD([Number(x)]), ab: (x) => albumSheet([Number(x)]), pm: (x) => menu(byId(x)),
+  ps: (x) => { pSeg = x; render(); }, al: (x) => { album = album === x ? "" : x; pSeg = "all"; render(); },
+  nal: () => nameD("New album", sel.size ? `Add ${sel.size} selected item${sel.size > 1 ? "s" : ""} to this album` : "", (n, c) => { ex.add(n); saveEx(); c && sel.size ? toFolder([...sel], n) : render(); }),
+  ph: (x) => { if (held) { held = false; return; } if (sel.size) { sel.has(Number(x)) ? sel.delete(Number(x)) : sel.add(Number(x)); render(); } else { const f = byId(x); f.kind === "photo" ? viewer(x) : details(x); } },
+  ssh: () => shareSheet([...sel].map(byId)), sdl: () => [...sel].map(byId).forEach(download), sab: () => albumSheet([...sel]), srm: () => delD([...sel]), scl: () => { sel.clear(); render(); },
+  as: (x) => { aSeg = x; curPl = ""; render(); }, pl: (x) => { curPl = x; render(); }, plb: () => { curPl = ""; render(); },
+  npl: () => nameD("New playlist", "", (n) => { exP.add(n); saveEx(); render(); }),
+  pp: (x) => { const l = trackList(); playQ(l, l.findIndex((f) => f.id === Number(x))); }, pa: () => { const l = trackList(); if (l.length) playQ(l, 0); },
+  shuf: () => { const l = trackList().sort(() => Math.random() - .5); if (l.length) playQ(l, 0); },
+  mt: () => { AU.paused ? AU.play() : AU.pause(); }, mn: () => nextT(1), mb: () => nextT(-1),
+  uc: () => { uOpen = false; drawU(); }, ur: (x) => { UQ[x].st = "wait"; UQ[x].p = 0; drawU(); runU(); }, ux: (x) => { const it = UQ[x]; if (it.st === "wait") it.st = "cx"; else it.cx = true; drawU(); },
+  lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} localStorage.removeItem("session"); location.reload(); }),
+};
+document.addEventListener("click", (e) => { const el = e.target.closest("[data-a]"); if (!el) return; const s = el.dataset.a, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), x = i < 0 ? "" : s.slice(i + 1); if (act[a]) act[a](x); });
+document.addEventListener("input", (e) => {
+  if (e.target.id === "q") { q = e.target.value; render(true); }
+  if (e.target.classList.contains("cb") && e.target.value) { const n = e.target.nextElementSibling; if (n) n.focus(); }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.classList.contains("cb") && e.key === "Backspace" && !e.target.value && e.target.previousElementSibling) e.target.previousElementSibling.focus();
+  if (e.key === "Enter" && $("go") && !$("login").classList.contains("hide")) $("go").click();
+});
+document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".g button"); if (b) { hold = setTimeout(() => { held = true; const id = Number(b.dataset.t); sel.has(id) ? sel.delete(id) : sel.add(id); render(); }, 450); } });
+["pointerup", "pointerleave", "pointercancel"].forEach((t) => document.addEventListener(t, () => clearTimeout(hold)));
+$("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; };
+
+(async () => {
+  await client.connect();
+  if (!(await client.checkAuthorization())) await login();
+  try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
+  $("boot").classList.add("hide"); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); await load();
+})().catch((e) => { $("boot").textContent = "Error: " + e.message; $("boot").classList.remove("hide"); });

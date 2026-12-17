@@ -1,0 +1,8 @@
+{
+  "name": "telefy-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": { "buffer": "^6.0.3", "telegram": "^2.26.16" },
+  "devDependencies": { "vite": "^5.4.0", "vite-plugin-node-polyfills": "^0.22.0" }
+}
