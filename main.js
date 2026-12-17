@@ -2,6 +2,7 @@ import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
 import { CustomFile } from "telegram/client/uploads";
 import { Buffer } from "buffer";
+import bigInt from "big-integer";
 
 const API_ID = Number(import.meta.env.VITE_API_ID), API_HASH = import.meta.env.VITE_API_HASH, TAG = "#mydrive", OLD = "#telefy";
 const $ = (id) => document.getElementById(id);
@@ -73,7 +74,18 @@ async function load() {
   status(); render();
 }
 async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl) }); f.folder = fo; f.pls = pl; }
-async function fileBuf(f) { status("Loading " + f.name + "..."); const b = await client.downloadMedia(f.msg, { progressCallback: (a, t) => status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%`) }); status(); return b; }
+async function fastGet(f, onP) {
+  const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
+  const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
+  const size = Number(d.size), CH = 512 * 1024, n = Math.ceil(size / CH), out = new Uint8Array(size); let next = 0, got = 0;
+  const w = async () => { for (;;) { const i = next++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); if (!r.bytes) throw new Error("redirect"); out.set(r.bytes, i * CH); got += r.bytes.length; onP(got, size); } };
+  await Promise.all(Array.from({ length: Math.min(5, n) }, w)); return out;
+}
+async function fileBuf(f) {
+  status("Loading " + f.name + "..."); const onP = (a, t) => status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%`); let b;
+  try { b = await fastGet(f, onP); } catch (e) { b = await client.downloadMedia(f.msg, { progressCallback: onP }); }
+  status(); return b;
+}
 async function download(f) { const b = await fileBuf(f), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: f.mime })); a.download = f.name; a.click(); }
 async function shareFiles(list) {
   const fs = []; for (const f of list) fs.push(new File([await fileBuf(f)], f.name, { type: f.mime || "application/octet-stream" }));
@@ -90,7 +102,7 @@ function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st ==
 async function runU() {
   if (uBusy) return; uBusy = true;
   for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
-    try { const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, progressCallback: (p) => { it.p = p; drawU(); } });
+    try { const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } });
       if (it.cx) { await client.deleteMessages("me", [m.id], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = "err"; }
     drawU(); }
   uBusy = false; await load();
