@@ -75,17 +75,42 @@ nav{position:fixed;left:0;right:0;bottom:0;background:#fff;display:flex;justify-
 .lc input,.lc select{border:1.5px solid #dbe3ef;border-radius:12px;padding:12px 14px;outline:0;background:#fff;font-size:14px}.lc input:focus{border-color:#2563eb}
 .cbs{display:flex;gap:8px;justify-content:center}.cbs input{width:46px;height:54px;text-align:center;font-size:22px;font-weight:500;padding:0}
 .pw{display:flex;align-items:center;border:1.5px solid #2563eb;border-radius:12px;padding-right:12px}.pw input{border:0;flex:1;min-width:0}.pw button{background:none;color:#64748b;display:flex}
+
+#boot{position:fixed;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#f4f6f9;padding:24px;transition:opacity .45s,visibility .45s}
+#boot.off{opacity:0;visibility:hidden}
+.lw{position:relative;width:104px;height:104px;display:grid;place-items:center}
+.lw .rg{position:absolute;inset:0;animation:rot 1.2s linear infinite}
+.lw .tile{width:68px;height:68px;border-radius:22px;background:#1e293b;color:#93c5fd;display:grid;place-items:center;animation:pul 1.8s ease-in-out infinite}
+#boot.err .rg,#boot.err .tile{animation:none}#boot.err .rg{opacity:.35}
+#boot h1{margin:0;font-size:22px;font-weight:600;color:#0f172a}.ssub{color:#64748b;font-size:13px;margin-top:-12px}
+.sbar{width:200px;height:4px;border-radius:2px;background:#e4ecfb;overflow:hidden}.sbar div{height:100%;width:0;background:#2563eb;border-radius:2px;transition:width .6s ease}
+#bt{font-size:13px;color:#64748b;min-height:18px;text-align:center;max-width:300px}#boot.err #bt{color:#b91c1c}
+.dts span{display:inline-block;animation:bl 1.2s infinite}.dts span:nth-child(2){animation-delay:.2s}.dts span:nth-child(3){animation-delay:.4s}
+@keyframes rot{to{transform:rotate(1turn)}}@keyframes pul{50%{transform:scale(.93)}}@keyframes bl{0%,60%,100%{opacity:.2}30%{opacity:1}}
+#st{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;width:max-content;min-width:170px;max-width:calc(100% - 28px);bottom:84px;padding:9px 16px;border-radius:22px;box-shadow:0 4px 16px #1e293b44}#mp:not(.hide)~#st{bottom:172px}
+#st span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#st b{font-weight:600;font-size:12px}#st i{flex-basis:100%;height:3px;border-radius:2px;background:#ffffff33;overflow:hidden}#st u{display:block;height:100%;background:#60a5fa;border-radius:2px;transition:width .2s}
+#st.ld::before{content:"";width:14px;height:14px;flex:none;border:2px solid #ffffff55;border-top-color:#fff;border-radius:50%;animation:rot .7s linear infinite}
+.spn{width:30px;height:30px;border:3px solid #ffffff33;border-top-color:#60a5fa;border-radius:50%;animation:rot .7s linear infinite}
+.mini{position:fixed;left:14px;right:14px;bottom:76px;max-width:612px;margin:auto;z-index:3;background:#1e293b;color:#fff;border-radius:16px;padding:8px 10px 10px;box-shadow:0 4px 16px #1e293b44;cursor:pointer}
+.mini .row{gap:10px}.mini .tile{width:34px;height:34px;border-radius:10px;background:#334155;color:#bfdbfe;display:grid;place-items:center;flex:none}
+.mini b{font-size:13px;font-weight:500;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mini small{color:#94a3b8;font-size:11px}
+.mini button{background:none;color:#fff;display:flex;padding:6px}.mini .pl2{width:34px;height:34px;border-radius:50%;background:#2563eb;align-items:center;justify-content:center;padding:0}
+.mini .ln{height:2px;border-radius:2px;background:#334155;margin-top:8px}.mini .ln div{height:2px;border-radius:2px;background:#60a5fa}
+.eq{display:flex;gap:2px;align-items:flex-end;height:14px}.eq i{width:3px;background:#60a5fa;border-radius:2px;animation:eq .8s ease-in-out infinite}.eq i:nth-child(2){animation-delay:.2s}.eq i:nth-child(3){animation-delay:.4s}@keyframes eq{0%,100%{height:4px}50%{height:14px}}
+.paused .eq i{animation:none;height:4px}#mini:not(.hide)~#st{bottom:150px}
 </style>
 </head>
 <body>
 <div id="login" class="hide"></div>
 <main id="v" class="hide"></main>
 <div id="mp" class="mp hide"></div>
+<div id="mini" class="mini hide"></div>
 <nav id="nav" class="hide"></nav>
 <div id="up" class="hide"></div>
 <div id="st" class="hide"></div>
 <input id="fi" type="file" multiple hidden>
-<p id="boot" style="text-align:center;margin-top:80px;color:#64748b">Loading...</p>
+<div id="boot"><div class="lw"><svg class="rg" viewBox="0 0 104 104" fill="none"><circle cx="52" cy="52" r="48" stroke="#dbe5f7" stroke-width="4"/><path d="M52 4a48 48 0 0 1 48 48" stroke="#2563eb" stroke-width="4" stroke-linecap="round"/></svg><div class="tile"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z"/></svg></div></div>
+<h1>My Drive</h1><div class="ssub">Your Telegram, your cloud</div><div class="sbar"><div id="bp"></div></div><div id="bt"></div><button id="br" class="bt p hide" onclick="location.reload()">Try again</button></div>
 <script type="module" src="/main.js"></script>
 </body>
 </html>

@@ -34,7 +34,12 @@ const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean)
 const plNames = () => [...new Set([...exP, ...files.flatMap((f) => f.pls)])];
 const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voice/i.test(n) ? "mic" : "music";
 const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
-let stT; const status = (t) => { clearTimeout(stT); $("st").textContent = t || ""; $("st").classList.toggle("hide", !t); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
+let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%$/.exec(t || ""); el.replaceChildren();
+  if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%"; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
+  el.classList.toggle("hide", !t); el.classList.toggle("ld", !!t && /%|\.\.\./.test(t)); el.classList.toggle("pgs", !!m); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
+const DT = '<span class="dts"><span>.</span><span>.</span><span>.</span></span>';
+const bootStep = (t, p) => { $("boot").classList.remove("hide", "off", "err"); $("bt").innerHTML = t + DT; $("bp").style.width = p + "%"; };
+const bootDone = () => { $("bp").style.width = "100%"; $("boot").classList.add("off"); setTimeout(() => $("boot").classList.add("hide"), 500); };
 const client = new TelegramClient(new StringSession(localStorage.getItem("session") || ""), API_ID, API_HASH, { connectionRetries: 5 });
 
 /* ---------- login ---------- */
@@ -79,9 +84,9 @@ async function del(ids) { for (const id of ids) await client.deleteMessages("me"
 async function toFolder(ids, name) { for (const id of ids) { const f = byId(id); status("Updating..."); await setCap(f, name, f.pls); } sel.clear(); status(); render(); }
 
 /* ---------- upload queue ---------- */
-let UQ = [], uBusy = false, uOpen = false;
+let UQ = [], uBusy = false, uOpen = false, uT;
 const curFolder = () => tab === "files" ? folder : tab === "photos" ? album : "";
-function enqueue(list) { const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; drawU(); runU(); }
+function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; drawU(); runU(); }
 async function runU() {
   if (uBusy) return; uBusy = true;
   for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
@@ -89,6 +94,7 @@ async function runU() {
       if (it.cx) { await client.deleteMessages("me", [m.id], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = "err"; }
     drawU(); }
   uBusy = false; await load();
+  if (!UQ.some((i) => i.st === "err")) { clearTimeout(uT); uT = setTimeout(() => { if (!uBusy) { uOpen = false; UQ = []; drawU(); } }, 2200); }
 }
 function drawU() {
   const el = $("up"); if (!uOpen || !UQ.length) { el.classList.add("hide"); return; }
@@ -96,7 +102,7 @@ function drawU() {
   const pct = Math.round((ok + (cur ? cur.p : 0)) / n * 100);
   el.classList.remove("hide");
   el.innerHTML = `<div class="row sp"><div><div class="t16" style="font-size:15px">${act ? `Uploading ${Math.min(ok + 1, n)} of ${n}` : "Upload complete"}</div><small>${act ? "Keep this page open until it finishes" : "Your files are saved in Telegram"}</small></div><button class="ib" data-a="uc">${ic("x", 20)}</button></div><div class="pbar"><div style="width:${pct}%"></div></div>` +
-    UQ.map((it, i) => `<div class="r"><span class="fi">${ic("doc", 22)}</span><div class="n f1"><b>${esc(it.file.name)}</b>${it.st === "up" ? `<div class="pbar"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${fmt(it.file.size * it.p)} of ${fmt(it.file.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting", ok: fmt(it.file.size), err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`}</div>${it.st === "ok" ? `<span class="chk">${ic("check", 14)}</span>` : it.st === "err" ? `<button class="bt" style="padding:5px 12px;font-size:12px" data-a="ur:${i}">Retry</button>` : it.st === "cx" ? "" : `<button class="ib" data-a="ux:${i}">${ic("x", 18)}</button>`}</div>`).join("");
+    UQ.map((it, i) => `<div class="r"><span class="fi">${ic(KI[kind({ mime: it.file.type, name: it.file.name })], 22)}</span><div class="n f1"><b>${esc(it.file.name)}</b>${it.st === "up" ? `<div class="pbar"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${fmt(it.file.size * it.p)} of ${fmt(it.file.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting", ok: fmt(it.file.size), err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`}</div>${it.st === "ok" ? `<span class="chk">${ic("check", 14)}</span>` : it.st === "err" ? `<button class="bt" style="padding:5px 12px;font-size:12px" data-a="ur:${i}">Retry</button>` : it.st === "cx" ? "" : `<button class="ib" data-a="ux:${i}">${ic("x", 18)}</button>`}</div>`).join("");
 }
 
 /* ---------- modals ---------- */
@@ -135,9 +141,15 @@ async function loadPlay() {
 }
 const nextT = (d) => { if (!Q.length) return; qi = (qi + d + Q.length) % Q.length; loadPlay(); };
 function drawMP() {
-  const el = $("mp"), f = Q[qi]; if (!f) { el.classList.add("hide"); return; } el.classList.remove("hide");
-  const t = f.dur || AU.duration || 0;
-  el.innerHTML = `<div class="row"><div class="ic" style="width:38px;height:38px;background:#334155;color:#bfdbfe">${ic("music", 19)}</div><div class="f1"><b>${esc(f.name)}</b><small>${fmtT(AU.currentTime)} / ${fmtT(t)}</small></div><button data-a="mb">${ic("prev", 20)}</button><button class="pl" data-a="mt">${ic(playing ? "pause" : "play", 19)}</button><button data-a="mn">${ic("next", 20)}</button></div><div class="pg"><div style="width:${t ? Math.min(100, AU.currentTime / t * 100) : 0}%"></div></div>`;
+  const el = $("mp"), mi = $("mini"), f = Q[qi]; if (!f) { el.classList.add("hide"); mi.classList.add("hide"); return; }
+  const t = f.dur || AU.duration || 0, p = t ? Math.min(100, AU.currentTime / t * 100) : 0;
+  if (tab === "audio") {
+    mi.classList.add("hide"); el.classList.remove("hide");
+    el.innerHTML = `<div class="row"><div class="ic" style="width:38px;height:38px;background:#334155;color:#bfdbfe">${ic("music", 19)}</div><div class="f1"><b>${esc(f.name)}</b><small>${fmtT(AU.currentTime)} / ${fmtT(t)}</small></div><button data-a="mb">${ic("prev", 20)}</button><button class="pl" data-a="mt">${ic(playing ? "pause" : "play", 19)}</button><button data-a="mn">${ic("next", 20)}</button></div><div class="pg"><div style="width:${p}%"></div></div>`;
+  } else {
+    el.classList.add("hide"); mi.classList.remove("hide"); mi.className = "mini" + (playing ? "" : " paused"); mi.dataset.a = "tab:audio";
+    mi.innerHTML = `<div class="row"><div class="tile">${ic("music", 17)}</div><div class="f1"><b>${esc(f.name)}</b><small>${fmtT(AU.currentTime)} / ${fmtT(t)}</small></div><div class="eq"><i></i><i></i><i></i></div><button class="pl2" data-a="mt">${ic(playing ? "pause" : "play", 16)}</button></div><div class="ln"><div style="width:${p}%"></div></div>`;
+  }
 }
 
 /* ---------- views ---------- */
@@ -216,7 +228,7 @@ function viewer(id) {
   const l = files.filter((f) => f.kind === "photo"); let i = l.findIndex((f) => f.id === Number(id)), x0 = 0; const el = document.createElement("div"); el.className = "vw"; document.body.append(el);
   const draw = async () => {
     const f = l[i];
-    el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im">Loading...</div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
+    el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im"><span class="spn"></span></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
     try { let u = iC.get(f.id); if (!u && f.size < 30e6) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" })); iC.set(f.id, u); }
       const im = $("im"); if (im && el.isConnected && l[i] === f) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {}
   };
@@ -249,7 +261,7 @@ const act = {
   pp: (x) => { const l = trackList(); playQ(l, l.findIndex((f) => f.id === Number(x))); }, pa: () => { const l = trackList(); if (l.length) playQ(l, 0); },
   shuf: () => { const l = trackList().sort(() => Math.random() - .5); if (l.length) playQ(l, 0); },
   mt: () => { AU.paused ? AU.play() : AU.pause(); }, mn: () => nextT(1), mb: () => nextT(-1),
-  uc: () => { uOpen = false; drawU(); }, ur: (x) => { UQ[x].st = "wait"; UQ[x].p = 0; drawU(); runU(); }, ux: (x) => { const it = UQ[x]; if (it.st === "wait") it.st = "cx"; else it.cx = true; drawU(); },
+  uc: () => { clearTimeout(uT); uOpen = false; if (!uBusy) UQ = []; drawU(); }, ur: (x) => { UQ[x].st = "wait"; UQ[x].p = 0; drawU(); runU(); }, ux: (x) => { const it = UQ[x]; if (it.st === "wait") it.st = "cx"; else it.cx = true; drawU(); },
   lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} localStorage.removeItem("session"); location.reload(); }),
 };
 document.addEventListener("click", (e) => { const el = e.target.closest("[data-a]"); if (!el) return; const s = el.dataset.a, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), x = i < 0 ? "" : s.slice(i + 1); if (act[a]) act[a](x); });
@@ -266,8 +278,11 @@ document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".g
 $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; };
 
 (async () => {
+  bootStep("Connecting to Telegram", 12);
   await client.connect();
+  bootStep("Checking your account", 35);
   if (!(await client.checkAuthorization())) await login();
+  bootStep("Opening your drive", 55);
   try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
-  $("boot").classList.add("hide"); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); await load();
-})().catch((e) => { $("boot").textContent = "Error: " + e.message; $("boot").classList.remove("hide"); });
+  bootStep("Fetching your files", 75); await load(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); bootDone();
+})().catch((e) => { bootStep("", 0); $("bt").textContent = "Error: " + e.message; $("boot").classList.add("err"); $("br").classList.remove("hide"); });
