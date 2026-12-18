@@ -17,7 +17,7 @@ const P = {
   prev: "M19 5v14L9 12z M5 5v14", next: "M5 5v14l10-7z M19 5v14", shuf: "M16 3h5v5 M4 20 21 3 M21 16v5h-5 M15 15l6 6 M4 4l5 5", heart: "M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z",
   head: "M4 14v-2a8 8 0 0 1 16 0v2 M4 14h4v6H4z M16 14h4v6h-4z", lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8h.01",
   out: "M10 4H5v16h5 M16 8l4 4-4 4 M20 12H9", chev: "M9 6l6 6-6 6", x: "M6 6l12 12 M18 6 6 18", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
-  grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
+  grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01", gauge: "M4 17a9 9 0 1 1 16 0 M12 14l4-4",
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
 const KI = { photo: "photo", video: "video", audio: "music", doc: "doc" }, KN = { photo: "Photos", video: "Videos", doc: "Docs", audio: "Audio" }, KC = { photo: "#1e3a8a", video: "#2563eb", doc: "#60a5fa", audio: "#93c5fd" };
@@ -35,6 +35,8 @@ const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean)
 const plNames = () => [...new Set([...exP, ...files.flatMap((f) => f.pls)])];
 const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voice/i.test(n) ? "mic" : "music";
 const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
+const SP = JSON.parse(localStorage.getItem("sp") || '{"u":6,"d":6}');
+let loadP = Promise.resolve();
 let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%(.*)$/.exec(t || ""); el.replaceChildren();
   if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%" + m[3]; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
   el.classList.toggle("hide", !t); el.classList.toggle("ld", !!t && /%|\.\.\./.test(t)); el.classList.toggle("pgs", !!m); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
@@ -62,8 +64,9 @@ async function login() {
 }
 
 /* ---------- data ---------- */
-async function load() {
-  status("Loading...");
+function load() { loadP = doLoad().finally(() => $("tl").classList.add("hide")); return loadP; }
+async function doLoad() {
+  $("tl").classList.remove("hide");
   const [m1, m2] = await Promise.all([client.getMessages("me", { search: TAG, limit: 500 }), client.getMessages("me", { search: OLD, limit: 500 })]), ms = [...m1, ...m2];
   files = ms.filter((m) => m.document).map((m) => {
     const d = m.document, at = d.attributes, a = at.find((x) => x.fileName), t = at.find((x) => x.duration !== undefined), txt = m.message || "";
@@ -71,17 +74,18 @@ async function load() {
       folder: ((txt.match(/^f:(.*)$/m) || [])[1] || txt.split("\n")[0].replace(TAG, "").replace(OLD, "")).trim(), pls: ((txt.match(/^p:(.*)$/m) || [])[1] || "").split("|").filter(Boolean) };
     f.kind = kind(f); return f;
   }).sort((a, b) => b.date - a.date);
-  status(); render();
+  first = false; saveCache(); render();
 }
-async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl) }); f.folder = fo; f.pls = pl; }
+async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl) }); f.folder = fo; f.pls = pl; saveCache(); }
 async function fastGet(f, onP) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), CH = 512 * 1024, n = Math.ceil(size / CH), out = new Uint8Array(size); let next = 0, got = 0;
   const w = async () => { for (;;) { const i = next++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); if (!r.bytes) throw new Error("redirect"); out.set(r.bytes, i * CH); got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(6, n) }, w)); return out;
+  await Promise.all(Array.from({ length: Math.min(SP.d, n) }, w)); return out;
 }
 async function fileBuf(f) {
+  f = await ready(f); if (!f.msg) throw new Error("File not found. Refresh the page and try again.");
   status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast";
   const onP = (a, t) => { const s = (Date.now() - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
   let b;
@@ -111,7 +115,7 @@ async function fastUp(it) {
     let ok = false; for (let a = 0; a < 3 && !ok; a++) { try { ok = await client.invoke(req); } catch (e) { if (a === 2) throw e; } }
     if (!ok) throw new Error("part failed");
     sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; drawU(); } };
-  await Promise.all(Array.from({ length: Math.min(6, n) }, w));
+  await Promise.all(Array.from({ length: Math.min(SP.u, n) }, w));
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
   const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
   const r = await client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []), randomId: rnd() }));
@@ -238,20 +242,67 @@ function audioV() {
 function profileV() {
   const tot = files.reduce((a, f) => a + f.size, 0), r = (i, t, s) => `<div class="pr">${ic(i, 22)}<div><b>${t}</b><small>${s}</small></div><span class="cv">${ic("chev", 18)}</span></div>`;
   return `<div class="row"><button class="bk" data-a="tab:home">${ic("back", 19)}</button><div class="t16">Profile</div></div><div class="pc"><div class="av2">${esc(me.i)}</div><div><b>${esc(me.n)}</b><small>${esc(me.p)}</small></div></div>
-  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.0")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
+  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.0")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
 }
 const cache = new Map();
 async function thumb(btn) {
-  const f = byId(btn.dataset.t); if (!f) return;
-  try { let u = cache.get(f.id); if (!u) { const b = await client.downloadMedia(f.msg, { thumb: 0 }); if (!b || !b.length) return; u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); }
+  let f = byId(btn.dataset.t); if (!f) return;
+  try { f = await ready(f); if (!f.msg) return; let u = cache.get(f.id); if (!u) { const b = await client.downloadMedia(f.msg, { thumb: 0 }); if (!b || !b.length) return; u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); }
     btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) {}
 }
 function render(keep) {
   $("nav").innerHTML = [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="${tab === t[0] ? "on" : ""}">${ic(t[1], 20)}${t[2]}</button>`).join("");
-  $("v").innerHTML = { home: homeV, files: filesV, photos: photosV, audio: audioV, profile: profileV }[tab]();
+  $("v").innerHTML = first && !files.length && tab !== "profile" ? skelV() : { home: homeV, files: filesV, photos: photosV, audio: audioV, profile: profileV }[tab]();
   if (tab === "photos") { const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target); } })); document.querySelectorAll(".g button").forEach((b) => io.observe(b)); }
   if (keep) { const i = $("q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
   drawMP();
+}
+
+/* ---------- cache, skeleton, speed test ---------- */
+let first = true, stRun = 0;
+const ckey = () => "fc1_" + (me.id || "");
+const saveCache = () => { try { localStorage.setItem(ckey(), JSON.stringify(files.map((f) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime, d: +f.date, dur: f.dur, folder: f.folder, pls: f.pls, kind: f.kind })))); } catch (e) {} };
+const loadCache = () => { try { const a = JSON.parse(localStorage.getItem(ckey()) || "null"); if (!a) return false; files = a.map((x) => ({ ...x, date: new Date(x.d), msg: null })); first = false; return true; } catch (e) { return false; } };
+const ready = async (f) => { if (f.msg) return f; await loadP; return byId(f.id) || f; };
+const sbx = (w, h, r) => `<div class="sk" style="height:${h}px;${w ? "width:" + w + ";" : ""}border-radius:${r || 10}px"></div>`;
+const skRows = (n) => `<div class="cd">${Array.from({ length: n }, () => `<div class="r"><div class="sk" style="width:24px;height:24px;border-radius:6px"></div><div class="f1" style="display:flex;flex-direction:column;gap:6px">${sbx("60%", 12)}${sbx("30%", 10)}</div></div>`).join("")}</div>`;
+function skelV() {
+  if (tab === "home") return `<div class="row sp"><div style="display:flex;flex-direction:column;gap:6px">${sbx("90px", 12)}${sbx("120px", 20)}</div>${sbx("38px", 38, 19)}</div><div class="sc"><div class="sk" style="width:100px;height:100px;border-radius:50%;flex:none"></div><div class="lg" style="display:flex;flex-direction:column;gap:14px">${[90, 75, 85, 65].map((w) => sbx(w + "%", 14)).join("")}</div></div><div class="tl">${[0, 1, 2, 3].map(() => sbx("", 84, 18)).join("")}</div>${skRows(2)}`;
+  if (tab === "photos") return `${sbx("", 44, 14)}${sbx("", 56, 16)}<div class="g">${Array.from({ length: 12 }, () => '<div class="sk" style="aspect-ratio:1;border-radius:10px"></div>').join("")}</div>`;
+  return `${sbx("", 44, 14)}${sbx("", 56, 16)}${skRows(6)}`;
+}
+const PP = 64 * 1024, SPM = [["Standard", 1], ["Parallel", 6], ["Extra parallel", 16]];
+const rid = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807");
+async function timed(run, ms) { const st = { b: 0, stop: false }, t0 = Date.now(), p = run(st).catch(() => {}); await Promise.race([p, new Promise((r) => setTimeout(r, ms))]); st.stop = true; const s = (Date.now() - t0) / 1000; return st.b ? st.b / 1048576 / s : null; }
+async function upRun(st, c) {
+  const id = rid(), src = new Uint8Array(PP).map((_, i) => (i * 31 + 7) & 255), n = 400; let k = 0;
+  const w = async () => { while (!st.stop) { const i = k++; if (i >= n) return; await client.invoke(new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes: Buffer.from(src) })); st.b += PP; } };
+  await Promise.all(Array.from({ length: c }, w));
+}
+async function downRun(st, c, f) {
+  const d = f.msg.media.document, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / PP); let k = 0;
+  const w = async () => { while (!st.stop) { const i = k++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP })); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
+  await Promise.all(Array.from({ length: c }, w));
+}
+async function speedTest() {
+  const R = SPM.map(() => ({ u: "Waiting", d: "Waiting" })), dl = files.find((x) => x.msg && x.size >= 12 * 1048576); let done = false;
+  const num = (v) => typeof v === "number", mx = (k) => { let b = -1; R.forEach((r, i) => { if (num(r[k]) && (b < 0 || r[k] > R[b][k])) b = i; }); return b; };
+  const cell = (v, best) => `<span style="text-align:right;font-size:13px;${best ? "font-weight:600;color:#1e3a8a" : "color:#475569"}">${num(v) ? v.toFixed(1) + " MB/s" : v}</span>`;
+  const draw = () => { const el = $("stb"); if (!el) return;
+    const bu = done ? mx("u") : -1, bd = done ? mx("d") : -1, sc = R.map((r) => (num(r.u) ? r.u : 0) + (num(r.d) ? r.d : 0)), bi = done ? sc.indexOf(Math.max(...sc)) : -1;
+    el.innerHTML = SPM.map(([n], i) => { const b = i === bi && sc[i] > 0; return `<div style="display:grid;grid-template-columns:1fr 78px 78px;align-items:center;padding:10px;border-radius:14px;font-size:14px;${b ? "background:#e4ecfb;border:1.5px solid #2563eb" : "background:#f4f6f9;border:1.5px solid transparent"}"><span style="display:flex;align-items:center;gap:6px">${n}${b ? '<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 7px;border-radius:8px">Best</span>' : ""}</span>${cell(R[i].u, i === bu)}${cell(R[i].d, i === bd)}</div>`; }).join(""); };
+  const msg = (t) => { const e = $("stm"); if (e) e.textContent = t; }, my = ++stRun;
+  modal(`<div class="row sp"><div><div class="t16">Speed test</div><small>Nothing is saved to your Telegram</small></div><button class="ib" data-a="hx:${reg(() => { stRun++; closeM(); })}">${ic("x", 20)}</button></div><div style="display:grid;grid-template-columns:1fr 78px 78px;font-size:11px;color:#64748b;padding:0 10px"><span>Method</span><span style="text-align:right">Upload</span><span style="text-align:right">Download</span></div><div id="stb" style="display:flex;flex-direction:column;gap:8px"></div><div id="stm" style="font-size:13px;color:#334155;min-height:20px"></div><div class="row"><button class="bt f1" data-a="hx:${reg(() => { stRun++; closeM(); speedTest(); })}">Run again</button><button class="bt p f1" data-a="hx:${reg(() => { stRun++; closeM(); })}">Done</button></div>`);
+  draw();
+  for (let i = 0; i < SPM.length; i++) {
+    if (my !== stRun) return;
+    R[i].u = "Testing..."; draw(); msg("Testing upload: " + SPM[i][0]);
+    R[i].u = (await timed((st) => upRun(st, SPM[i][1]), 6000)); if (my !== stRun) return; if (R[i].u === null) R[i].u = "Failed"; draw();
+    if (dl) { R[i].d = "Testing..."; draw(); msg("Testing download: " + SPM[i][0]); R[i].d = (await timed((st) => downRun(st, SPM[i][1], dl), 6000)); if (my !== stRun) return; if (R[i].d === null) R[i].d = "Failed"; draw(); } else R[i].d = "-";
+  }
+  done = true; draw();
+  const bu = mx("u"), bd = mx("d"); if (bu >= 0) SP.u = SPM[bu][1]; if (bd >= 0) SP.d = SPM[bd][1]; localStorage.setItem("sp", JSON.stringify(SP));
+  msg(bu >= 0 && bd >= 0 ? (bu === bd ? `Using ${SPM[bu][0]} for uploads and downloads` : `Using ${SPM[bu][0]} for uploads and ${SPM[bd][0]} for downloads`) : bu >= 0 ? `Using ${SPM[bu][0]} for uploads. Keep a file over 12 MB in your drive to test downloads.` : "Test failed. Check your connection and try again.");
 }
 
 /* ---------- viewer ---------- */
@@ -294,6 +345,7 @@ const act = {
   shuf: () => { const l = trackList().sort(() => Math.random() - .5); if (l.length) playQ(l, 0); },
   mt: () => { AU.paused ? AU.play() : AU.pause(); }, mn: () => nextT(1), mb: () => nextT(-1),
   uc: () => { clearTimeout(uT); uOpen = false; if (!uBusy) UQ = []; drawU(); }, ur: (x) => { UQ[x].st = "wait"; UQ[x].p = 0; drawU(); runU(); }, ux: (x) => { const it = UQ[x]; if (it.st === "wait") it.st = "cx"; else it.cx = true; drawU(); },
+  spd: () => speedTest(),
   lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} localStorage.removeItem("session"); location.reload(); }),
 };
 document.addEventListener("click", (e) => { const el = e.target.closest("[data-a]"); if (!el) return; const s = el.dataset.a, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), x = i < 0 ? "" : s.slice(i + 1); if (act[a]) act[a](x); });
@@ -315,6 +367,7 @@ $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; }
   bootStep("Checking your account", 35);
   if (!(await client.checkAuthorization())) await login();
   bootStep("Opening your drive", 55);
-  try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
-  bootStep("Fetching your files", 75); await load(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); bootDone();
+  try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { id: String(m.id), n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
+  bootStep("Fetching your files", 75); loadCache(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); render(); bootDone();
+  if (first) await load(); else load().catch((e) => status(e.message));
 })().catch((e) => { bootStep("", 0); $("bt").textContent = "Error: " + e.message; $("boot").classList.add("err"); $("br").classList.remove("hide"); });
