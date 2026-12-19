@@ -4,6 +4,11 @@ Online setup (no local install):
 2) Cloudflare Pages: build command "npm run build", output folder "dist"
 3) Pages environment variables: VITE_API_ID and VITE_API_HASH
 
+Speed notes (v7):
+- Default extra connections 5 -> 10 (max 16). Measured: each Telegram connection tops out around 0.3-0.7 MB/s, so total speed grows with the number of connections. Override with ?pool=N in the URL.
+- Real downloads may use up to 32 parallel requests (before: 16), matching the speed test's "Max".
+- Speed test sets up the connections BEFORE timing, so the first (Standard) download row is no longer artificially slow.
+
 Speed notes (v6):
 - Extra connections and the connections to a file's own DC now use Telegram's media hosts ("-1", e.g. vesta-1.web.telegram.org), the same ones Telegram Web uses for file transfers. If a media host is unreachable the app falls back to the normal host automatically.
 

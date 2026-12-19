@@ -70,7 +70,7 @@ client.setLogLevel("error"); patchDC(client);
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
 const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
-const POOL_N = Math.min(8, Number(localStorage.getItem("pool") ?? 5)); /* extra connections; open the site with ?pool=0 to use only the main connection */
+const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 10)); /* extra connections; open the site with ?pool=0 to use only the main connection */
 let poolPs_ = null; const poolLive = [];
 function poolPs() { /* one promise per extra connection; each resolves as soon as ITS connection is up (never waits for the slowest) */
   if (!poolPs_) { const ss = client.session.save(); poolPs_ = Array.from({ length: POOL_N }, async () => {
@@ -169,7 +169,7 @@ async function fastGet(f, onP, write) {
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(SP.d, 16, n) }, () => w()));
+  await Promise.all(Array.from({ length: Math.min(SP.d, 32, n) }, () => w()));
   return chunks;
 }
 /* ---------- download panel (UI only: shows progress of downloads that are already running) ---------- */
@@ -496,7 +496,8 @@ async function speedTest() {
     el.innerHTML = SPM.map(([n], i) => { const b = i === bi && sc[i] > 0; return `<div style="display:grid;grid-template-columns:1fr 78px 78px;align-items:center;padding:10px;border-radius:14px;font-size:14px;${b ? "background:#e4ecfb;border:1.5px solid #2563eb" : "background:#f4f6f9;border:1.5px solid transparent"}"><span style="display:flex;align-items:center;gap:6px">${n}${b ? '<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 7px;border-radius:8px">Best</span>' : ""}</span>${cell(R[i].u, i === bu)}${cell(R[i].d, i === bd)}</div>`; }).join(""); };
   const msg = (t) => { const e = $("stm"); if (e) e.textContent = t; }, my = ++stRun;
   modal(`<div class="row sp"><div><div class="t16">Speed test</div><small>Nothing is saved to your Telegram</small></div><button class="ib" data-a="hx:${reg(() => { stRun++; closeM(); })}">${ic("x", 20)}</button></div><div style="display:grid;grid-template-columns:1fr 78px 78px;font-size:11px;color:#64748b;padding:0 10px"><span>Method</span><span style="text-align:right">Upload</span><span style="text-align:right">Download</span></div><div id="stb" style="display:flex;flex-direction:column;gap:8px"></div><div id="stm" style="font-size:13px;color:#334155;min-height:20px"></div><div class="row"><button class="bt f1" data-a="hx:${reg(() => { stRun++; closeM(); speedTest(); })}">Run again</button><button class="bt p f1" data-a="hx:${reg(() => { stRun++; closeM(); })}">Done</button></div>`);
-  draw(); msg("Opening connections..."); const nc = (await conns()).length;
+  draw(); msg("Opening connections..."); await getPool(); const nc = (await conns()).length;
+  if (dl) { msg("Opening connection to the file server..."); try { await warmLanes(dl.msg.media.document.dcId); } catch (e) { console.warn(e); } } /* set up before timing, so the first row is not slowed by connection setup */
   for (let i = 0; i < SPM.length; i++) {
     if (my !== stRun) return;
     R[i].u = "Testing..."; draw(); msg("Testing upload: " + SPM[i][0]);
