@@ -4,6 +4,14 @@ Online setup (no local install):
 2) Cloudflare Pages: build command "npm run build", output folder "dist"
 3) Pages environment variables: VITE_API_ID and VITE_API_HASH
 
+Speed notes (v4):
+- FIX: download no longer waits for the whole file list to reload (it fetches just that one message). This was the long delay before a download started.
+- Downloads start on the first ready connection; the other connections join while it runs (no waiting for all of them).
+- The drive opens instantly from the saved list after a reload; Telegram connects in the background.
+- Auth keys of other Telegram DCs are saved in the browser ("dck"), so reloads skip the slow handshake.
+- Extra connections have timeouts, so one slow connection can no longer stall everything.
+- Log out clears the saved keys.
+
 Speed notes (v3):
 - FIX: downloads now work when the file is stored on a different Telegram DC than your account (previously this caused FILE_MIGRATE and a slow ~100-200 KB/s fallback). Each connection now opens a sender to the file's DC.
 - Download part size 128 KB -> 512 KB, max parallel workers 8 -> 16, default extra connections 3 -> 5.

@@ -1,5 +1,6 @@
 import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
+import { AuthKey } from "telegram/crypto/AuthKey";
 import { NewMessage } from "telegram/events";
 import { CustomFile } from "telegram/client/uploads";
 import { Buffer } from "buffer";
@@ -47,28 +48,49 @@ let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.
   if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%" + m[3]; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
   el.classList.toggle("hide", !t); el.classList.toggle("ld", !!t && /%|\.\.\./.test(t)); el.classList.toggle("pgs", !!m); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
 const DT = '<span class="dts"><span>.</span><span>.</span><span>.</span></span>';
-const bootStep = (t, p) => { $("boot").classList.remove("hide", "off", "err"); $("bt").innerHTML = t + DT; $("bp").style.width = p + "%"; };
+let qb = false; const bootStep = (t, p) => { if (qb) return; $("boot").classList.remove("hide", "off", "err"); $("bt").innerHTML = t + DT; $("bp").style.width = p + "%"; };
 const bootDone = () => { $("bp").style.width = "100%"; $("boot").classList.add("off"); setTimeout(() => $("boot").classList.add("hide"), 500); };
-const client = new TelegramClient(new StringSession(localStorage.getItem("session") || ""), API_ID, API_HASH, { connectionRetries: 5 });
+/* auth keys of the OTHER Telegram DCs are kept in localStorage, so after a reload the handshake (slow DH) is skipped */
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let DCK = {}; try { DCK = JSON.parse(localStorage.getItem("dck") || "{}") || {}; } catch (e) {}
+const dckObj = new Map();
+const dckGet = (dc) => { if (dckObj.has(dc)) return dckObj.get(dc); const v = DCK[dc]; if (!v) return undefined; try { const k = new AuthKey(Buffer.from(v[0], "hex"), Buffer.from(v[1], "hex")); dckObj.set(dc, k); return k; } catch (e) { return undefined; } };
+const dckSet = (dc, k) => { try { if (k) { dckObj.set(dc, k); DCK[dc] = [Buffer.from(k.getKey()).toString("hex"), Buffer.from(k._hash).toString("hex")]; } else { dckObj.delete(dc); delete DCK[dc]; } localStorage.setItem("dck", JSON.stringify(DCK)); } catch (e) {} };
+class PSession extends StringSession {
+  getAuthKey(dc) { return dc && dc !== this.dcId ? dckGet(dc) : super.getAuthKey(dc); }
+  setAuthKey(k, dc) { if (dc && dc !== this.dcId) return dckSet(dc, k); return super.setAuthKey(k, dc); }
+}
+let connP = Promise.resolve(); /* resolves when the main connection is up; requests wait for it, so the page can open before Telegram is connected */
+const client = new TelegramClient(new PSession(localStorage.getItem("session") || ""), API_ID, API_HASH, { connectionRetries: 5 });
 client.setLogLevel("error");
+{ const inv = client.invoke.bind(client); client.invoke = async (...a) => { await connP; return inv(...a); }; }
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
 const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
 const POOL_N = Math.min(8, Number(localStorage.getItem("pool") ?? 5)); /* extra connections; open the site with ?pool=0 to use only the main connection */
-let poolP = null;
-function getPool() {
-  if (!poolP) poolP = (async () => {
-    const ss = client.session.save(), arr = [];
-    await Promise.all(Array.from({ length: POOL_N }, async () => {
-      try { const c = new TelegramClient(new StringSession(ss), API_ID, API_HASH, { connectionRetries: 3 }); c.setLogLevel("error"); await c.connect(); arr.push(c); } catch (e) { console.warn("extra connection failed", e); }
-    }));
-    return arr;
-  })();
-  return poolP;
+let poolPs_ = null; const poolLive = [];
+function poolPs() { /* one promise per extra connection; each resolves as soon as ITS connection is up (never waits for the slowest) */
+  if (!poolPs_) { const ss = client.session.save(); poolPs_ = Array.from({ length: POOL_N }, async () => {
+    try { const c = new PSession(ss); const cl = new TelegramClient(c, API_ID, API_HASH, { connectionRetries: 2 }); cl.setLogLevel("error"); await withT(cl.connect(), 15000, "extra connection"); poolLive.push(cl); return cl; }
+    catch (e) { console.warn("extra connection failed", e); return null; } }); }
+  return poolPs_;
 }
-const conns = async () => [client, ...(await getPool())];
-/* files can live on another Telegram DC than the account home DC: pass that DC to invoke() so gramjs uses an exported sender there (no FILE_MIGRATE -> no slow fallback) */
+const getPool = async () => (await Promise.all(poolPs())).filter(Boolean);
+const conns = async () => { await connP; const all = getPool(); await Promise.race([all, sleep(4000)]); return [client, ...poolLive]; };
+/* files can live on another Telegram DC than the account home DC: pass that DC to invoke() so gramjs uses an exported sender there */
 const dcArg = (cl, dc) => (dc && dc !== cl.session.dcId ? dc : undefined);
+const laneMap = new Map(), laneP = new Map(); /* per file-DC: ready connections ("lanes"), filled as they come up */
+function warmLanes(dc) {
+  if (laneP.has(dc)) return laneP.get(dc);
+  const lanes = []; laneMap.set(dc, lanes);
+  const mk = async (c) => { const dd = dcArg(c, dc); if (dd) { try { await withT(c.getSender(dd), 20000, "DC " + dd + " connection"); } catch (e) { dckSet(dd, undefined); throw e; } } lanes.push({ c, dd }); };
+  const p = (async () => {
+    await connP;
+    try { await mk(client); } catch (e) { console.warn("main lane failed", e); }
+    await Promise.all(poolPs().map((pp) => pp.then((c) => c && mk(c)).catch((e) => console.warn("lane failed", e))));
+  })();
+  laneP.set(dc, p); p.catch(() => {}); return p;
+}
 const withT = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => rj(new Error((what || "request") + " timed out")), ms); })]).finally(() => clearTimeout(t)); };
 const errText = (e) => String((e && (e.errorMessage || e.message)) || e).slice(0, 70);
 
@@ -126,13 +148,19 @@ async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.i
 async function fastGet(f, onP, write) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
-  const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), cs = await conns(), chunks = write ? null : new Array(n); let next = 0, got = 0;
-  const w = async (k) => { let c = cs[k % cs.length]; for (;;) { const i = next++; if (i >= n) return;
-    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }), dcArg(c, fdc)), 45000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }), dcArg(client, fdc)), 60000, "download part"); }
+  const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
+  const wp = warmLanes(fdc), lanes = laneMap.get(fdc); let wdone = false; wp.finally(() => { wdone = true; });
+  const t0 = Date.now(); while (!lanes.length && !wdone && Date.now() - t0 < 25000) await sleep(40); /* start as soon as the FIRST connection is ready; the others join while downloading */
+  if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
+  const main = () => lanes.find((l) => l.c === client) || lanes[0];
+  const w = async () => { for (;;) { const i = next++; if (i >= n) return;
+    const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const l = lanes[i % lanes.length]; let r;
+    try { r = await withT(l.c.invoke(req(), l.dd), 45000, "download part"); }
+    catch (e) { const alt = l === main() ? lanes.find((x) => x !== l) : main(); if (!alt) throw e; console.warn("part", i, e); r = await withT(alt.c.invoke(req(), alt.dd), 60000, "download part"); }
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(SP.d, 16, n) }, (_, k) => w(k)));
+  await Promise.all(Array.from({ length: Math.min(SP.d, 16, n) }, () => w()));
   return chunks;
 }
 /* ---------- download panel (UI only: shows progress of downloads that are already running) ---------- */
@@ -425,7 +453,9 @@ let first = true, stRun = 0;
 const ckey = () => "fc1_" + (me.id || "");
 const saveCache = () => { try { localStorage.setItem(ckey(), JSON.stringify(files.map((f) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime, d: +f.date, dur: f.dur, folder: f.folder, pls: f.pls, kind: f.kind })))); } catch (e) {} };
 const loadCache = () => { try { const a = JSON.parse(localStorage.getItem(ckey()) || "null"); if (!a) return false; files = a.map((x) => ({ ...x, date: new Date(x.d), msg: null })); first = false; return true; } catch (e) { return false; } };
-const ready = async (f) => { if (f.msg) return f; await loadP; return byId(f.id) || f; };
+const ready = async (f) => { if (f.msg) return f;
+  try { const [m] = await client.getMessages("me", { ids: [f.id] }); if (m && m.document) { f.msg = m; const g = byId(f.id); if (g) g.msg = m; return f; } } catch (e) { console.warn("fetch message failed", e); }
+  await loadP; return byId(f.id) || f; };
 const sbx = (w, h, r) => `<div class="sk" style="height:${h}px;${w ? "width:" + w + ";" : ""}border-radius:${r || 10}px"></div>`;
 const skRows = (n) => `<div class="cd">${Array.from({ length: n }, () => `<div class="r"><div class="sk" style="width:24px;height:24px;border-radius:6px"></div><div class="f1" style="display:flex;flex-direction:column;gap:6px">${sbx("60%", 12)}${sbx("30%", 10)}</div></div>`).join("")}</div>`;
 function skelV() {
@@ -443,8 +473,9 @@ async function upRun(st, c) {
   await Promise.all(Array.from({ length: c }, (_, j) => w(j)));
 }
 async function downRun(st, c, f) {
-  const cs = await conns(), d = f.msg.media.document, fdc = d.dcId, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / PP); let k = 0;
-  const w = async (j) => { const cl = cs[j % cs.length]; while (!st.stop) { const i = k++; if (i >= n) return; const r = await cl.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP }), dcArg(cl, fdc)); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
+  const d = f.msg.media.document, fdc = d.dcId, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / PP); let k = 0;
+  await warmLanes(fdc); const ls = laneMap.get(fdc) || []; if (!ls.length) throw new Error("no connection to DC" + fdc);
+  const w = async (j) => { const l = ls[j % ls.length]; while (!st.stop) { const i = k++; if (i >= n) return; const r = await l.c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP }), l.dd); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
   await Promise.all(Array.from({ length: c }, (_, j) => w(j)));
 }
 async function speedTest() {
@@ -612,7 +643,7 @@ const act = {
   trash: () => trashView(), trs: (x) => restoreIt([Number(x)]),
   trd: (x) => confirmD("Delete forever?", "This removes it from your Telegram account and cannot be undone.", "Delete forever", () => purgeIt([Number(x)])),
   tem: () => confirmD("Empty Trash?", "All files in Trash will be deleted from your Telegram account for good.", "Empty Trash", () => purgeIt(trash.map((f) => f.id))),
-  lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} await idbClear(); localStorage.removeItem("session"); location.reload(); }),
+  lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} await idbClear(); localStorage.removeItem("session"); localStorage.removeItem("dck"); localStorage.removeItem("meC"); location.reload(); }),
 };
 document.addEventListener("click", (e) => { const el = e.target.closest("[data-a]"); if (!el) return; const s = el.dataset.a, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), x = i < 0 ? "" : s.slice(i + 1); if (act[a]) act[a](x); });
 document.addEventListener("input", (e) => {
@@ -628,15 +659,18 @@ document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".g
 $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; };
 
 (async () => {
+  { let mc = null; try { mc = JSON.parse(localStorage.getItem("meC") || "null"); } catch (e) {}
+    if (localStorage.getItem("session") && mc && mc.id) { me = mc; if (loadCache()) { ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); render(); bootDone(); qb = true; } } }
   bootStep("Connecting to Telegram", 12);
-  await client.connect();
+  connP = client.connect(); connP.catch(() => {});
+  await connP;
   bootStep("Checking your account", 35);
   if (!(await client.checkAuthorization())) await login();
   bootStep("Opening your drive", 55);
   try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { id: String(m.id), n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
-  getPool().catch(() => {}); bootStep("Fetching your files", 75); loadCache(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); render(); bootDone();
+  try { localStorage.setItem("meC", JSON.stringify(me)); } catch (e) {} getPool().catch(() => {}); bootStep("Fetching your files", 75); loadCache(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); render(); bootDone();
   if (first) await load(); else load().catch((e) => status(e.message));
   try { client.addEventHandler((ev) => { const m = ev && ev.message; if (m && m.document) refreshSoon(); }, new NewMessage({})); } catch (e) { console.warn("no live updates", e); }
   setInterval(() => { if (!document.hidden) refreshNew(); }, 45000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSoon(); });
-})().catch((e) => { bootStep("", 0); $("bt").textContent = "Error: " + e.message; $("boot").classList.add("err"); $("br").classList.remove("hide"); });
+})().catch((e) => { qb = false; bootStep("", 0); $("bt").textContent = "Error: " + e.message; $("boot").classList.add("err"); $("br").classList.remove("hide"); });
