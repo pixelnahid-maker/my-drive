@@ -270,13 +270,13 @@ function enqueueV(items) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st 
 async function fastUp(it) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
-  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0; await connP; getPool().catch(() => {}); const live = () => [client, ...poolLive]; /* connections are picked per part, so extra ones that come up later join an upload already running */
+  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0, wT = Date.now(), wB = 0, wS = 0; await connP; getPool().catch(() => {}); const live = () => [client, ...poolLive]; /* connections are picked per part, so extra ones that come up later join an upload already running */
   const w = async (k) => { for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
     const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
     const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
     let ok = false; for (let a = 0; a < 4 && !ok; a++) { const L = live(), c = a === 3 ? client : L[(i + k + a) % L.length]; try { ok = await withT(c.invoke(req), a === 0 ? 30000 : 90000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); if (c !== client) { const j = poolLive.indexOf(c); if (j >= 0) poolLive.splice(j, 1); } if (a === 3) throw e; } }
     if (!ok) throw new Error("part failed");
-    sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
+    sent += bytes.length; it.p = sent / size; { const tn = Date.now(); if (tn - wT >= 1500) { const v = (sent - wB) / ((tn - wT) / 1000); wS = wS ? wS * 0.5 + v * 0.5 : v; wT = tn; wB = sent; } it.sp = wS ? (wS / 1048576).toFixed(1) + " MB/s" : ""; } /* current speed (last few seconds), not the average since start */ const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
   await Promise.all(Array.from({ length: Math.min(SP.u, n) }, (_, k) => w(k)));
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
   const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
