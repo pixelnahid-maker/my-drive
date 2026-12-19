@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#1e293b">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Drive">
 <title>My Drive</title>
 <style>
 *{box-sizing:border-box}
@@ -33,7 +39,8 @@ small{font-size:11px;color:#64748b}.hide{display:none!important}
 .av{width:38px;height:38px;border-radius:50%;background:#2563eb;color:#fff;display:grid;place-items:center;font-weight:600;padding:0}
 .qa{display:flex;justify-content:space-around}.qa button{background:none;color:#64748b;font-size:12px}.qa i{display:grid;place-items:center;width:48px;height:48px;border-radius:16px;background:#fff;color:#2563eb;margin:0 auto 4px}
 .tl{display:grid;grid-template-columns:1fr 1fr;gap:8px}.tl button{background:#e4ecfb;border-radius:18px;padding:12px;text-align:left;color:#0f172a}.tl svg{color:#2563eb}.tl b{display:block;margin-top:6px;font-size:14px}
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.alc,.plc{background:#1e293b;border-radius:16px;padding:12px;color:#fff;display:flex;align-items:center;gap:10px;text-align:left}.alc svg,.plc svg{color:#bfdbfe}.alc small,.plc small{color:#94a3b8;display:block}.alc.on{box-shadow:0 0 0 2px #60a5fa}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.alc,.plc{background:#1e293b;border-radius:16px;padding:12px;color:#fff;display:flex;align-items:center;gap:10px;text-align:left}.alc svg,.plc svg{color:#bfdbfe}.alc small,.plc small{color:#94a3b8;display:block}.alc.on{box-shadow:0 0 0 2px #60a5fa}.alc.cc{color:#0f172a}.alc.cc svg{color:#0f172a}.alc.cc small{color:#334155}
+.cl{font-size:13px;color:#64748b;margin-top:4px}.cp{display:flex;flex-wrap:wrap;gap:10px}.sw input{display:none}.sw span{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;color:transparent;cursor:pointer}.sw input:checked+span{color:#0f172a;box-shadow:0 0 0 2px #fff,0 0 0 4px #0f172a}
 .plc{flex-direction:column;align-items:flex-start;padding:14px;gap:10px}.plc i{width:40px;height:40px;border-radius:12px;background:#334155;display:grid;place-items:center}
 .gh{font-size:13px;font-weight:500;color:#64748b;margin:4px 0 -6px}
 .g{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.g button{aspect-ratio:1;border-radius:10px;background:#cbd5e1 center/cover;color:#475569;position:relative;display:grid;place-items:center;padding:0}.g .sel{box-shadow:0 0 0 3px #2563eb inset}

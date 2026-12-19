@@ -1,5 +1,6 @@
 import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
+import { NewMessage } from "telegram/events";
 import { CustomFile } from "telegram/client/uploads";
 import { Buffer } from "buffer";
 import bigInt from "big-integer";
@@ -26,10 +27,14 @@ const kind = (f) => /^image/.test(f.mime) || /\.(jpe?g|png|gif|webp|heic)$/i.tes
 const fmt = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.ceil(b / 1e3) + " KB";
 const fmtT = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const dlabel = (d) => { const t = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : d.toLocaleDateString("en", { month: "long", year: "numeric" }); };
-const cap = (fo, pl) => TAG + (fo ? "\nf:" + fo : "") + (pl.length ? "\np:" + pl.join("|") : "");
+const cap = (fo, pl, x) => TAG + (fo ? "\nf:" + fo : "") + (pl.length ? "\np:" + pl.join("|") : "") + (x ? "\nx:" + x : "");
 
 let files = [], tab = "home", cat = "", folder = "", q = "", pSeg = "all", album = "", aSeg = "tracks", curPl = "", me = { n: "User", p: "", i: "U" };
 const sel = new Set(), ex = new Set(JSON.parse(localStorage.getItem("ex") || "[]")), exP = new Set(JSON.parse(localStorage.getItem("exP") || "[]"));
+const PAL = ["#93b4ff", "#f9b98b", "#b9a3fb", "#a5d8f5", "#f5a9bd", "#f3d68b", "#9fdccf", "#a9aedf", "#9fd9aa", "#b8bcc6"];
+let fc = {}; try { fc = JSON.parse(localStorage.getItem("fc") || "{}") || {}; } catch (e) {}
+const setCol = (n, c) => { if (!n || !c) return; fc[n] = c; try { localStorage.setItem("fc", JSON.stringify(fc)); } catch (e) {} };
+const colorPick = () => `<div class="cl">Colour</div><div class="cp">${PAL.map((c, i) => `<label class="sw"><input type="radio" name="fc" value="${c}"${i === 0 ? " checked" : ""}><span style="background:${c}">${ic("check", 20)}</span></label>`).join("")}</div>`;
 const saveEx = () => { localStorage.setItem("ex", JSON.stringify([...ex])); localStorage.setItem("exP", JSON.stringify([...exP])); };
 const byId = (id) => files.find((f) => f.id === Number(id));
 const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean), ...ex])];
@@ -84,16 +89,35 @@ async function login() {
 }
 
 /* ---------- data ---------- */
-function load() { loadP = doLoad().finally(() => $("tl").classList.add("hide")); return loadP; }
-async function doLoad() {
-  $("tl").classList.remove("hide");
-  const [m1, m2] = await Promise.all([client.getMessages("me", { search: TAG, limit: 500 }), client.getMessages("me", { search: OLD, limit: 500 })]), ms = [...m1, ...m2];
-  files = ms.filter((m) => m.document).map((m) => {
+function toFile(m) {
     const d = m.document, at = d.attributes, a = at.find((x) => x.fileName), t = at.find((x) => x.duration !== undefined), txt = m.message || "";
     const f = { id: m.id, msg: m, name: a ? a.fileName : "file", size: Number(d.size), mime: d.mimeType || "", date: new Date(m.date * 1000), dur: t ? Math.round(t.duration) : 0,
       folder: ((txt.match(/^f:(.*)$/m) || [])[1] || txt.split("\n")[0].replace(TAG, "").replace(OLD, "")).trim(), pls: ((txt.match(/^p:(.*)$/m) || [])[1] || "").split("|").filter(Boolean) };
-    f.kind = kind(f); return f;
-  }).sort((a, b) => b.date - a.date);
+    f.vm = ((m.message || "").match(/^v:(\S+)$/m) || [])[1] || ""; f.trashed = Number(((m.message || "").match(/^x:(\d+)$/m) || [])[1] || 0); f.kind = kind(f); return f;
+  }
+const TRASH_DAYS = 30; let trash = [], vault = [];
+const setFiles = (list) => { files = list.filter((f) => !f.trashed && !f.vm); trash = list.filter((f) => f.trashed && !f.vm).sort((x, y) => y.trashed - x.trashed); vault = list.filter((f) => f.vm).sort((x, y) => y.date - x.date); if ($("vlt")) vaultList(); };
+async function purgeOld() { const old = trash.filter((f) => Date.now() - f.trashed > TRASH_DAYS * 864e5); if (!old.length) return;
+  try { await client.deleteMessages("me", old.map((f) => f.id), { revoke: true }); trash = trash.filter((f) => !old.includes(f)); } catch (e) { console.warn("purge failed", e); } }
+let rfBusy = false, rfT = 0;
+async function refreshNew() {
+  if (rfBusy || first || !client) return; rfBusy = true;
+  try {
+    const [a, b] = await Promise.all([client.getMessages("me", { search: TAG, limit: 100 }), client.getMessages("me", { search: OLD, limit: 100 })]);
+    const ms = [...a, ...b].filter((m) => m.document); if (!ms.length) return;
+    const ids = new Set(ms.map((m) => m.id)), all = files.concat(trash, vault); let ch = false;
+    for (const m of ms) { const o = all.find((x) => x.id === m.id); if (!o) { all.push(toFile(m)); ch = true; } else { if (!o.msg) o.msg = m; const t = toFile(m).trashed; if (t !== o.trashed) { o.trashed = t; ch = true; } } }
+    const oldest = (l) => (l.length >= 100 ? Math.min(...l.map((m) => m.date * 1000)) : 0), cut = Math.max(oldest(a), oldest(b));
+    const keep = all.filter((f) => ids.has(f.id) || f.date.getTime() <= cut); if (keep.length !== all.length) ch = true;
+    if (ch) { keep.sort((x, y) => y.date - x.date); setFiles(keep); saveCache(); render(true); }
+  } catch (e) { console.warn("refresh failed", e); } finally { rfBusy = false; }
+}
+const refreshSoon = () => { clearTimeout(rfT); rfT = setTimeout(refreshNew, 1500); };
+function load() { loadP = doLoad().finally(() => $("tl").classList.add("hide")); return loadP; }
+async function doLoad() {
+  $("tl").classList.remove("hide");
+  const [m1, m2] = await Promise.all([client.getMessages("me", { search: TAG, limit: 100000 }), client.getMessages("me", { search: OLD, limit: 100000 })]), ms = [...m1, ...m2];
+  setFiles(ms.filter((m) => m.document).map(toFile).sort((a, b) => b.date - a.date)); purgeOld();
   first = false; saveCache(); render();
 }
 async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl) }); f.folder = fo; f.pls = pl; saveCache(); }
@@ -188,13 +212,22 @@ async function shareFiles(list) {
   if (navigator.canShare && navigator.canShare({ files: fs })) { try { await navigator.share({ files: fs }); } catch (e) {} }
   else { status("Sharing is not supported in this browser, downloading instead"); list.forEach(download); }
 }
-async function del(ids) { for (const id of ids) await client.deleteMessages("me", [id], { revoke: true }); sel.clear(); document.querySelectorAll(".vw").forEach((e) => e.remove()); await load(); }
+async function del(ids) { status("Moving to Trash..."); for (const id of ids) { const f = byId(id); if (f) { try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, Date.now()) }); } catch (e) { console.warn("trash failed", e); status(e.message); } } } sel.clear(); closeV(); await load(); status(); }
+async function restoreIt(ids) { status("Restoring..."); for (const id of ids) { const f = trash.find((x) => x.id === id); if (f) { try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls) }); } catch (e) { status(e.message); } } } await load(); status(); trashView(); }
+async function purgeIt(ids) { status("Deleting..."); try { await client.deleteMessages("me", ids, { revoke: true }); } catch (e) { status(e.message); } await load(); status(); trashView(); }
+function trashView() {
+  closeV(); const el = document.createElement("div"), left = (f) => Math.max(0, Math.ceil((f.trashed + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
+  el.className = "vw lt"; el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><b class="f1 t16">Trash</b>${trash.length ? `<button class="bt" data-a="tem">Empty</button>` : ""}</div><small style="color:#64748b">Files are deleted for good after ${TRASH_DAYS} days.</small>` +
+    (trash.length ? `<div class="cd">${trash.map((f) => `<div class="r"><span class="fi">${ic(KI[f.kind], 24)}</span><div class="n f1"><b>${esc(f.name)}</b><small>${fmt(f.size)} \u00b7 ${left(f)} days left</small></div><button class="bt" data-a="trs:${f.id}" style="padding:6px 12px;font-size:13px">Restore</button><button class="ib" data-a="trd:${f.id}">${ic("trash", 18)}</button></div>`).join("")}</div>` : `<div class="emp"><b>Trash is empty</b></div>`);
+  document.body.append(el);
+}
 async function toFolder(ids, name) { for (const id of ids) { const f = byId(id); status("Updating..."); await setCap(f, name, f.pls); } sel.clear(); status(); render(); }
 
 /* ---------- upload queue ---------- */
 let UQ = [], uBusy = false, uOpen = false, uMin = false, uT;
 const curFolder = () => tab === "files" ? folder : tab === "photos" ? album : "";
 function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; uMin = false; drawU(); runU(); }
+function enqueueV(items) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; items.forEach((x) => UQ.push({ file: x.file, st: "wait", p: 0, fo: "", vc: x.vc })); uOpen = true; uMin = false; drawU(); runU(); }
 async function fastUp(it) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
@@ -208,7 +241,7 @@ async function fastUp(it) {
   await Promise.all(Array.from({ length: Math.min(SP.u, n) }, (_, k) => w(k)));
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
   const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
-  const r = await withT(client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []), randomId: rnd() })), 60000, "finishing upload");
+  const r = await withT(client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []) + (it.vc || ""), randomId: rnd() })), 60000, "finishing upload");
   const um = r.updates && r.updates.find((u) => u.message && u.message.id); return r.id || (um && um.message.id);
 }
 async function runU() {
@@ -216,7 +249,7 @@ async function runU() {
   for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
     try { let mid;
       try { mid = await fastUp(it); } catch (e) { if (it.cx) throw e; console.warn("fast upload failed", e); it.sp = ""; status("Fast upload failed (" + errText(e) + "). Trying normal upload..."); if (it.file.size > 150e6) throw e;
-        const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } }); mid = m.id; }
+        const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []) + (it.vc || ""), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } }); mid = m.id; }
       if (it.cx) { if (mid) await client.deleteMessages("me", [mid], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = it.cx ? "cx" : "err"; if (!it.cx) { console.error("upload failed", e); status("Upload failed: " + errText(e)); } }
     drawU(); }
   uBusy = false; await load();
@@ -249,13 +282,13 @@ function drawU() {
 /* ---------- modals ---------- */
 const closeM = () => document.querySelectorAll(".md").forEach((e) => e.remove());
 function modal(html, c) { closeM(); const d = document.createElement("div"); d.className = "md" + (c ? " c" : ""); d.innerHTML = `<div class="${c ? "dg" : "sh"}">${c ? "" : '<div class="grab"></div>'}${html}</div>`; d.onclick = (e) => { if (e.target === d) closeM(); }; document.body.append(d); return d; }
-function nameD(title, label, ok) {
-  modal(`<div class="t16">${title}</div><input class="in" id="nm" placeholder="Name">${label ? `<label class="row" style="font-size:13px"><input type="checkbox" id="ck" checked>${label}</label>` : ""}<div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt p" data-a="hx:${reg(() => { const v = $("nm").value.trim(); if (!v) return; const c = $("ck") && $("ck").checked; closeM(); ok(v, c); })}">Create</button></div>`, 1); $("nm").focus();
+function nameD(title, label, ok, colors) {
+  modal(`<div class="t16">${title}</div><input class="in" id="nm" placeholder="Name">${label ? `<label class="row" style="font-size:13px"><input type="checkbox" id="ck" checked>${label}</label>` : ""}${colors ? colorPick() : ""}<div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt p" data-a="hx:${reg(() => { const v = $("nm").value.trim(); if (!v) return; const c = $("ck") && $("ck").checked, k = document.querySelector("input[name=fc]:checked"), col = k ? k.value : ""; closeM(); ok(v, c, col); })}">Create</button></div>`, 1); $("nm").focus();
 }
 const confirmD = (t, s, label, fn) => modal(`<div class="t16">${t}</div><small style="font-size:13px">${s}</small><div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt d" data-a="hx:${reg(() => { closeM(); fn(); })}">${label}</button></div>`, 1);
 const mrow = (i, t, fn, c) => `<button class="mr ${c || ""}" data-a="hx:${reg(fn)}">${ic(i, 20)}${t}</button>`;
 function albumSheet(ids) {
-  modal(`<div class="t16">Add to album</div>${folders().map((n) => mrow("folder", esc(n), () => { closeM(); toFolder(ids, n); })).join("")}${mrow("plus", "New album", () => nameD("New album", "", (n) => { ex.add(n); saveEx(); toFolder(ids, n); }))}`);
+  modal(`<div class="t16">Add to album</div>${folders().map((n) => mrow("folder", esc(n), () => { closeM(); toFolder(ids, n); })).join("")}${mrow("plus", "New album", () => nameD("New album", "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); toFolder(ids, n); }, true))}`);
 }
 function plSheet(f, cur = new Set(f.pls)) {
   modal(`<div class="t16">Add to playlist</div><small>${esc(f.name)}</small>${plNames().map((n) => `<button class="mr" data-a="hx:${reg(() => { cur.has(n) ? cur.delete(n) : cur.add(n); plSheet(f, cur); })}">${ic(plIcon(n), 20)}${esc(n)}<span class="cbx ${cur.has(n) ? "on" : ""}">${cur.has(n) ? ic("check", 15) : ""}</span></button>`).join("")}<div class="row sp" style="margin-top:6px"><button class="bt" style="background:none;color:#2563eb;padding:0" data-a="hx:${reg(() => nameD("New playlist", "", (n) => { exP.add(n); saveEx(); cur.add(n); plSheet(f, cur); }))}">${ic("plus", 16)}New playlist</button><button class="bt p" data-a="hx:${reg(async () => { closeM(); await setCap(f, f.folder, [...cur]); render(); })}">Done</button></div>`);
@@ -263,7 +296,7 @@ function plSheet(f, cur = new Set(f.pls)) {
 function shareSheet(list) {
   modal(`<div class="row"><span class="fi">${ic(KI[list[0].kind], 30)}</span><div class="f1"><div class="t16" style="font-size:15px">${list.length > 1 ? list.length + " files" : esc(list[0].name)}</div><small>${fmt(list.reduce((a, f) => a + f.size, 0))}</small></div></div><div class="note">${ic("info", 17)}<span>Send ${list.length > 1 ? "these files" : "this file"} directly with your phone's share menu, for example to WhatsApp or Facebook.</span></div><button class="bt p" data-a="hx:${reg(() => { closeM(); shareFiles(list); })}">${ic("share", 18)}Share file</button>`);
 }
-const delD = (ids) => confirmD(ids.length > 1 ? "Delete files?" : "Delete file?", "This removes it from your Telegram account.", "Delete", () => del(ids));
+const delD = (ids) => confirmD(ids.length > 1 ? "Move files to Trash?" : "Move file to Trash?", "You can restore it from Profile \u2192 Trash within 30 days.", "Move to Trash", () => del(ids));
 function menu(f) {
   modal(`<div class="t16" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</div>` +
     (f.kind === "audio" ? mrow("list", "Add to playlist", () => plSheet(f)) + (curPl && aSeg === "pls" ? mrow("x", "Remove from playlist", async () => { closeM(); await setCap(f, f.folder, f.pls.filter((n) => n !== curPl)); render(); }) : "") : "") +
@@ -315,14 +348,14 @@ function homeV() {
 function filesV() {
   const l = files.filter((f) => (!folder || f.folder === folder) && (!cat || f.kind === cat) && hit(f));
   return srch("Search in My Drive") + seg([["", "grid", "All"], ["photo", "photo", "Photos"], ["video", "video", "Videos"], ["doc", "doc", "Docs"], ["audio", "music", "Audio"]], cat, "cat") +
-    `<div class="ch"><button class="${folder ? "" : "on"}" data-a="fo:~">All folders</button>${folders().map((n) => `<button class="${n === folder ? "on" : ""}" data-a="fo:${esc(n)}">${ic("folder", 15)}${esc(n)}</button>`).join("")}</div>` +
+    `<div class="ch"><button class="${folder ? "" : "on"}" data-a="fo:~">All folders</button>${folders().map((n) => `<button class="${n === folder ? "on" : ""}" data-a="fo:${esc(n)}"><i style="display:flex;${fc[n] ? "color:" + fc[n] : ""}">${ic("folder", 15)}</i>${esc(n)}</button>`).join("")}</div>` +
     (l.length ? `<div class="cd">${l.map(rowF).join("")}</div>` : emp("folder", "No files yet", "Upload your first file and it will be saved in your Telegram.", "Upload files"));
 }
 function photosV() {
   const all = files.filter((f) => f.kind === "photo" || f.kind === "video"), als = folders().filter((n) => all.some((f) => f.folder === n) || ex.has(n));
   let h = srch("Search photos") + seg([["all", "grid", "All"], ["photo", "photo", "Photos"], ["video", "video", "Videos"], ["album", "folder", "Albums"]], pSeg, "ps") +
     `<div class="row sp"><span class="lb2">Albums</span><button class="plus" data-a="nal">${ic("plus", 17)}</button></div>` +
-    (als.length ? `<div class="g2">${als.map((n) => `<button class="alc ${n === album ? "on" : ""}" data-a="al:${esc(n)}">${ic("folder", 22)}<span><b>${esc(n)}</b><small>${all.filter((f) => f.folder === n).length} items</small></span></button>`).join("")}</div>` : "");
+    (als.length ? `<div class="g2">${als.map((n) => `<button class="alc ${n === album ? "on" : ""}${fc[n] ? " cc" : ""}" ${fc[n] ? `style="background:${fc[n]}"` : ""} data-a="al:${esc(n)}">${ic("folder", 22)}<span><b>${esc(n)}</b><small>${all.filter((f) => f.folder === n).length} items</small></span></button>`).join("")}</div>` : "");
   if (pSeg === "album") return h;
   const l = all.filter((f) => (pSeg === "all" || f.kind === pSeg) && (!album || f.folder === album) && hit(f));
   if (!l.length) return h + emp("photo", "No photos yet", "Photos and videos will show up here.");
@@ -347,8 +380,10 @@ function audioV() {
 function profileV() {
   const tot = files.reduce((a, f) => a + f.size, 0), r = (i, t, s) => `<div class="pr">${ic(i, 22)}<div><b>${t}</b><small>${s}</small></div><span class="cv">${ic("chev", 18)}</span></div>`;
   return `<div class="row"><button class="bk" data-a="tab:home">${ic("back", 19)}</button><div class="t16">Profile</div></div><div class="pc"><div class="av2">${esc(me.i)}</div><div><b>${esc(me.n)}</b><small>${esc(me.p)}</small></div></div>
-  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (cached preview)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
+  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Private vault", "Encrypted with your own password").replace('<div class="pr">', '<div class="pr" data-a="vault">')}${ip ? r("down", "Install app", "Add My Drive to your Home screen").replace('<div class="pr">', '<div class="pr" data-a="inst">') : ""}${r("trash", "Trash", trash.length + " files").replace('<div class="pr">', '<div class="pr" data-a="trash">')}${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (colours)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
 }
+let ip = null; addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); ip = e; if (tab === "profile") render(true); });
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("sw failed", e)));
 const cache = new Map();
 const idb = new Promise((res) => { try { const r = indexedDB.open("md-cache", 1); r.onupgradeneeded = () => { r.result.createObjectStore("t"); r.result.createObjectStore("f"); }; r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } });
 const idbGet = async (st, k) => { const d = await idb; if (!d) return null; return new Promise((res) => { try { const q = d.transaction(st).objectStore(st).get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); };
@@ -455,22 +490,106 @@ function viewer(id) {
 function details(id) {
   const f = byId(id), ext = (f.name.split(".").pop() || "file").toLowerCase(), el = document.createElement("div"); el.className = "vw lt";
   const kv = [["Type", ext === "pdf" ? "PDF document" : ext.toUpperCase() + " file"], ["Folder", f.folder || "None"], ["Added", f.date.toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" }) + ", " + f.date.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })]];
-  el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><b class="f1 t16">Details</b></div><div class="dt"><div class="big">${ic(KI[f.kind], 44)}</div><b class="t18" style="text-align:center;word-break:break-all">${esc(f.name)}</b><small>${fmt(f.size)}</small></div><div class="row"><button class="bt p f1" data-a="dl:${f.id}">${ic("down", 18)}Download</button><button class="bt f1" data-a="sh:${f.id}">${ic("share", 18)}Share</button></div><div class="cd">${kv.map((k) => `<div class="kv"><span>${k[0]}</span><span>${esc(k[1])}</span></div>`).join("")}</div><button class="del" data-a="rm:${f.id}">${ic("trash", 18)}Delete file</button>`;
+  el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><b class="f1 t16">Details</b></div><div class="dt"><div class="big">${ic(KI[f.kind], 44)}</div><b class="t18" style="text-align:center;word-break:break-all">${esc(f.name)}</b><small>${fmt(f.size)}</small></div><div class="row"><button class="bt p f1" data-a="dl:${f.id}">${ic("down", 18)}Download</button><button class="bt f1" data-a="sh:${f.id}">${ic("share", 18)}Share</button></div><div class="cd">${kv.map((k) => `<div class="kv"><span>${k[0]}</span><span>${esc(k[1])}</span></div>`).join("")}</div><button class="del" data-a="rm:${f.id}">${ic("trash", 18)}Move to Trash</button>`;
   document.body.append(el);
 }
 
+/*VC-START*/
+const te = (x) => new TextEncoder().encode(x), CS = 4 * 1048576, CE = CS + 28;
+const aad = (i, c) => { const a = new Uint8Array(8), d = new DataView(a.buffer); d.setUint32(0, i); d.setUint32(4, c); return a; };
+const enc64 = (u) => { let x = ""; for (const b of u) x += String.fromCharCode(b); return btoa(x).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const ub64 = (x) => { x = x.replace(/-/g, "+").replace(/_/g, "/"); while (x.length % 4) x += "="; return Uint8Array.from(atob(x), (c) => c.charCodeAt(0)); };
+async function vKey(pw, salt, it) { const km = await crypto.subtle.importKey("raw", te(pw), "PBKDF2", false, ["deriveKey"]); return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: it, hash: "SHA-256" }, km, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); }
+async function vEnc(key, data, ad) { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: ad }, key, data)), o = new Uint8Array(12 + ct.length); o.set(iv); o.set(ct, 12); return o; }
+const vDec = (key, buf, ad) => crypto.subtle.decrypt({ name: "AES-GCM", iv: buf.subarray(0, 12), additionalData: ad }, key, buf.subarray(12));
+async function vEncryptFile(key, file, prog) {
+  const c = Math.max(1, Math.ceil(file.size / CS)), parts = [];
+  for (let i = 0; i < c; i++) { parts.push(await vEnc(key, new Uint8Array(await file.slice(i * CS, (i + 1) * CS).arrayBuffer()), aad(i, c))); if (prog) prog((i + 1) / c); }
+  const meta = enc64(await vEnc(key, te(JSON.stringify({ n: String(file.name).slice(0, 200), m: file.type || "", s: file.size, c })), te("meta")));
+  return { file: new File(parts, "vault-" + enc64(crypto.getRandomValues(new Uint8Array(6))) + ".bin", { type: "application/octet-stream" }), vc: "\nv:" + meta };
+}
+async function vDecryptFile(key, buf, meta) {
+  const c = meta.c, out = []; let o = 0;
+  for (let i = 0; i < c; i++) { const end = i === c - 1 ? buf.length : o + CE; if (end > buf.length) throw new Error("file is incomplete"); out.push(new Uint8Array(await vDec(key, buf.subarray(o, end), aad(i, c)))); o = end; }
+  if (o !== buf.length) throw new Error("size mismatch"); return new Blob(out, { type: meta.m || "application/octet-stream" });
+}
+/*VC-END*/
+let vKeyObj = null, vCfg = null, vMeta = new Map(), vHide = 0, curV = null;
+async function vGetCfg() {
+  let ok = false, found = null;
+  try { const ms = await client.getMessages("me", { search: "#mydrivevault", limit: 10 }); ok = true;
+    const c = ms.filter((m) => (m.message || "").startsWith("#mydrivevault\n")).sort((a, b) => a.date - b.date)[0]; if (c) found = JSON.parse(c.message.split("\n").slice(1).join("\n")); } catch (e) { console.warn("vault cfg", e); }
+  if (found) { localStorage.setItem("vcfg", JSON.stringify(found)); return { cfg: found, ok }; }
+  try { const l = JSON.parse(localStorage.getItem("vcfg") || "null"); if (l) return { cfg: l, ok }; } catch (e) {}
+  return { cfg: null, ok };
+}
+const vHead = `<div class="row"><button class="vb" data-a="vx">${ic("back", 19)}</button><b class="f1 t16">Private vault</b></div>`;
+async function vaultView() {
+  closeV(); const el = document.createElement("div"); el.className = "vw lt"; el.id = "vlt"; document.body.append(el);
+  el.innerHTML = vHead + `<div class="emp"><span class="spn"></span></div>`;
+  const r = await vGetCfg(); if (!$("vlt")) return; vCfg = r.cfg; vLockScreen(r.ok);
+}
+function vLockScreen(ok) {
+  const el = $("vlt"); if (!el) return; const box = (h) => `<div class="cd" style="padding:16px;display:flex;flex-direction:column;gap:10px"><div style="color:#2563eb">${ic("lock", 28)}</div>${h}</div>`;
+  if (vCfg) el.innerHTML = vHead + box(`<b>Enter vault password</b><input class="sb" id="vpw" type="password" autocomplete="off" placeholder="Password"><small id="vmsg" style="color:#b91c1c"></small><button class="bt p" data-a="vun">Unlock</button>`);
+  else if (!ok) el.innerHTML = vHead + `<div class="emp"><b>Could not check for an existing vault</b><small>Check your connection and try again.</small><button class="bt p" data-a="vrt">Retry</button></div>`;
+  else if (vault.length) el.innerHTML = vHead + `<div class="emp"><b>Vault settings not found</b><small>Encrypted files exist but the vault settings message is missing, so a new vault is blocked to protect them. Try again in a minute.</small><button class="bt p" data-a="vrt">Retry</button></div>`;
+  else el.innerHTML = vHead + box(`<b>Create your vault</b><small>Files you add are encrypted on this device with your password before they reach Telegram. If you forget the password, nobody can recover them, including Telegram.</small><input class="sb" id="vpw" type="password" autocomplete="new-password" placeholder="Password (8+ characters)"><input class="sb" id="vpw2" type="password" autocomplete="new-password" placeholder="Repeat password"><small id="vmsg" style="color:#b91c1c"></small><button class="bt p" data-a="vcr">Create vault</button>`);
+  el.querySelectorAll("input").forEach((i) => i.addEventListener("keydown", (e) => { if (e.key === "Enter") (vCfg ? vUnlock() : vCreate()); }));
+}
+async function vUnlock() {
+  const pw = $("vpw").value, msg = $("vmsg"), b = document.querySelector('#vlt [data-a="vun"]'); if (!pw || !b) return; b.disabled = true; b.textContent = "Unlocking...";
+  try { const key = await vKey(pw, ub64(vCfg.s), vCfg.i); await vDec(key, ub64(vCfg.c), te("verify")); vKeyObj = key; vOpenUI(); }
+  catch (e) { b.disabled = false; b.textContent = "Unlock"; msg.textContent = "Wrong password"; }
+}
+async function vCreate() {
+  const pw = $("vpw").value, pw2 = $("vpw2").value, msg = $("vmsg"), b = document.querySelector('#vlt [data-a="vcr"]');
+  if (pw.length < 8) { msg.textContent = "Use at least 8 characters"; return; } if (pw !== pw2) { msg.textContent = "Passwords do not match"; return; }
+  b.disabled = true; b.textContent = "Creating...";
+  try { const salt = crypto.getRandomValues(new Uint8Array(16)), it = 600000, key = await vKey(pw, salt, it), cfg = { v: 1, s: enc64(salt), i: it, c: enc64(await vEnc(key, te("mydrive-vault-ok"), te("verify"))) };
+    await client.sendMessage("me", { message: "#mydrivevault\n" + JSON.stringify(cfg) }); localStorage.setItem("vcfg", JSON.stringify(cfg)); vCfg = cfg; vKeyObj = key; vOpenUI(); }
+  catch (e) { b.disabled = false; b.textContent = "Create vault"; msg.textContent = e.message || "Failed"; }
+}
+function vOpenUI() {
+  const el = $("vlt"); if (!el) return;
+  el.innerHTML = `<div class="row"><button class="vb" data-a="vx">${ic("back", 19)}</button><b class="f1 t16">Private vault</b><button class="bt p" data-a="vad" style="padding:8px 14px">${ic("up", 18)}Add</button></div><small style="color:#64748b">Locks when you leave, or after 1 minute in the background. Files up to 200 MB.</small><div id="vl"></div><input type="file" id="vfi" multiple hidden>`;
+  $("vfi").onchange = (e) => { const fs = [...e.target.files]; e.target.value = ""; vAdd(fs); }; vaultList();
+}
+async function vaultList() {
+  const box = $("vl"); if (!box || !vKeyObj) return;
+  for (const f of vault) if (!vMeta.has(f.id)) { try { vMeta.set(f.id, JSON.parse(new TextDecoder().decode(await vDec(vKeyObj, ub64(f.vm), te("meta"))))); } catch (e) { vMeta.set(f.id, null); } }
+  if (!$("vl")) return;
+  box.innerHTML = vault.length ? `<div class="cd">${vault.map((f) => { const m = vMeta.get(f.id); return `<div class="r" data-a="vo:${f.id}"><span class="fi">${ic(m ? KI[kind({ mime: m.m, name: m.n })] : "doc", 24)}</span><div class="n f1"><b>${m ? esc(m.n) : "Unreadable file"}</b><small>${m ? fmt(m.s) + " \u00b7 " : ""}${dlabel(f.date)}</small></div><button class="ib" data-a="vd:${f.id}">${ic("trash", 18)}</button></div>`; }).join("")}</div>` : `<div class="emp"><b>Vault is empty</b><small>Tap Add to encrypt files.</small></div>`;
+}
+async function vAdd(fs) {
+  const out = [];
+  for (const f of fs) { if (f.size > 200e6) { status("Skipped " + f.name + " (over 200 MB)"); continue; }
+    try { status("Encrypting " + f.name.slice(0, 24) + ": 0%"); out.push(await vEncryptFile(vKeyObj, f, (p) => status("Encrypting " + f.name.slice(0, 24) + ": " + Math.round(p * 100) + "%"))); } catch (e) { status(e.message); } }
+  status(); if (out.length) enqueueV(out);
+}
+async function vOpen(id) {
+  const f = vault.find((x) => x.id === id), m = vMeta.get(id); if (!f || !m || !vKeyObj) return;
+  try { const blob = await vDecryptFile(vKeyObj, await fileBuf(f), m), u = URL.createObjectURL(blob), t = m.m || "", el = document.createElement("div"); el.className = "vw vv"; el.dataset.u = u; curV = { u, n: m.n };
+    const media = /^image/.test(t) ? `<img src="${u}">` : /^video/.test(t) ? `<video src="${u}" controls playsinline style="max-width:100%;max-height:72vh;border-radius:14px"></video>` : /^audio/.test(t) ? `<audio src="${u}" controls></audio>` : `<div class="emp"><b>${esc(m.n)}</b><small>No preview. Save it to open.</small></div>`;
+    el.innerHTML = `<div class="row"><button class="vb" data-a="vcv">${ic("back", 19)}</button><div class="f1"><b>${esc(m.n)}</b><small>${fmt(m.s)}</small></div></div><div class="im">${media}</div><div class="vbar"><button data-a="vsv">${ic("down", 21)}Save</button></div>`; document.body.append(el);
+  } catch (e) { status("Could not open: " + e.message); }
+}
+function vCloseViewer() { document.querySelectorAll(".vv").forEach((e) => { try { URL.revokeObjectURL(e.dataset.u); } catch (x) {} e.remove(); }); curV = null; }
+function vLock() { vCloseViewer(); vKeyObj = null; vMeta.clear(); const e = $("vlt"); if (e) e.remove(); }
+document.addEventListener("visibilitychange", () => { if (document.hidden) vHide = Date.now(); else if (vKeyObj && Date.now() - vHide > 60000) vLock(); });
+setInterval(() => { if (vKeyObj && !$("vlt")) vLock(); }, 5000);
 /* ---------- actions ---------- */
 let hold = 0, held = false;
 const act = {
   tab: (x) => { tab = x; q = ""; if (x !== "photos") sel.clear(); render(); window.scrollTo(0, 0); }, up: () => $("fi").click(), cm: closeM, vc: closeV, rl: () => location.reload(),
   hx: (x) => { const fn = H.get(Number(x)); if (fn) fn(); }, eye: () => { const i = $("pw"); i.type = i.type === "password" ? "text" : "password"; },
-  nf: () => nameD("New folder", "", (n) => { ex.add(n); saveEx(); folder = n; tab = "files"; render(); status("New files will go into: " + n); }),
+  nf: () => nameD("New folder", "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); folder = n; tab = "files"; render(); status("New files will go into: " + n); }, true),
   cat: (x) => { cat = x; tab = "files"; render(); }, fo: (x) => { folder = x === "~" ? "" : x; render(); },
   sr: () => { tab = "files"; render(); $("q").focus(); }, sw: () => { tab = "files"; render(); status("Tap the share icon on any file"); },
   op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "audio" ? act.pp(x) : details(x); },
   sh: (x) => shareSheet([byId(x)]), dl: (x) => download(byId(x)).catch((e) => status(e.message)), rm: (x) => delD([Number(x)]), ab: (x) => albumSheet([Number(x)]), pm: (x) => menu(byId(x)),
   ps: (x) => { pSeg = x; render(); }, al: (x) => { album = album === x ? "" : x; pSeg = "all"; render(); },
-  nal: () => nameD("New album", sel.size ? `Add ${sel.size} selected item${sel.size > 1 ? "s" : ""} to this album` : "", (n, c) => { ex.add(n); saveEx(); c && sel.size ? toFolder([...sel], n) : render(); }),
+  nal: () => nameD("New album", sel.size ? `Add ${sel.size} selected item${sel.size > 1 ? "s" : ""} to this album` : "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); c && sel.size ? toFolder([...sel], n) : render(); }, true),
   ph: (x) => { if (held) { held = false; return; } if (sel.size) { sel.has(Number(x)) ? sel.delete(Number(x)) : sel.add(Number(x)); render(); } else { const f = byId(x); f.kind === "photo" ? viewer(x) : details(x); } },
   ssh: () => shareSheet([...sel].map(byId)), sdl: () => [...sel].map(byId).forEach(download), sab: () => albumSheet([...sel]), srm: () => delD([...sel]), scl: () => { sel.clear(); render(); },
   as: (x) => { aSeg = x; curPl = ""; render(); }, pl: (x) => { curPl = x; render(); }, plb: () => { curPl = ""; render(); },
@@ -483,6 +602,14 @@ const act = {
   drt: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it) download(it.f); },
   umin: () => { uMin = true; drawU(); }, uexp: () => { uMin = false; drawU(); },
   spd: () => speedTest(),
+  vault: () => vaultView(), vx: () => vLock(), vrt: () => vaultView(), vun: () => vUnlock(), vcr: () => vCreate(), vad: () => { const i = $("vfi"); if (i) i.click(); },
+  vo: (x) => vOpen(Number(x)), vcv: () => vCloseViewer(),
+  vsv: () => { if (!curV) return; const a = document.createElement("a"); a.href = curV.u; a.download = curV.n; document.body.append(a); a.click(); a.remove(); },
+  vd: (x) => confirmD("Delete forever?", "This removes the encrypted file from your Telegram account and cannot be undone.", "Delete forever", async () => { try { await client.deleteMessages("me", [Number(x)], { revoke: true }); } catch (e) { status(e.message); } await load(); }),
+  inst: async () => { if (!ip) return; ip.prompt(); try { await ip.userChoice; } catch (e) {} ip = null; render(true); },
+  trash: () => trashView(), trs: (x) => restoreIt([Number(x)]),
+  trd: (x) => confirmD("Delete forever?", "This removes it from your Telegram account and cannot be undone.", "Delete forever", () => purgeIt([Number(x)])),
+  tem: () => confirmD("Empty Trash?", "All files in Trash will be deleted from your Telegram account for good.", "Empty Trash", () => purgeIt(trash.map((f) => f.id))),
   lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} await idbClear(); localStorage.removeItem("session"); location.reload(); }),
 };
 document.addEventListener("click", (e) => { const el = e.target.closest("[data-a]"); if (!el) return; const s = el.dataset.a, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), x = i < 0 ? "" : s.slice(i + 1); if (act[a]) act[a](x); });
@@ -507,4 +634,7 @@ $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; }
   try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { id: String(m.id), n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
   getPool().catch(() => {}); bootStep("Fetching your files", 75); loadCache(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); render(); bootDone();
   if (first) await load(); else load().catch((e) => status(e.message));
+  try { client.addEventHandler((ev) => { const m = ev && ev.message; if (m && m.document) refreshSoon(); }, new NewMessage({})); } catch (e) { console.warn("no live updates", e); }
+  setInterval(() => { if (!document.hidden) refreshNew(); }, 45000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshSoon(); });
 })().catch((e) => { bootStep("", 0); $("bt").textContent = "Error: " + e.message; $("boot").classList.add("err"); $("br").classList.remove("hide"); });
