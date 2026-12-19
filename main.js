@@ -353,9 +353,13 @@ const cache = new Map();
 async function getThumb(f) {
   let u = cache.get(f.id); if (u) return u;
   f = await ready(f); if (!f.msg) return null;
-  const m = f.msg.media, sz = ((m && m.document && m.document.thumbs) || (m && m.photo && m.photo.sizes) || []).filter((x) => x.w && x.h).sort((a, b) => b.w - a.w);
-  const best = sz.find((x) => x.w <= 400) || sz[0];
-  const b = await client.downloadMedia(f.msg, { thumb: best || 0 }); if (!b || !b.length) return null;
+  const m = f.msg.media, all = (m && m.document && m.document.thumbs) || (m && m.photo && m.photo.sizes) || [];
+  const cand = all.map((x, i) => ({ i, w: x.w || 0, t: x.className })).filter((x) => x.w && x.t === "PhotoSize").sort((x, y) => y.w - x.w);
+  const pick = cand.find((x) => x.w <= 400) || cand[0];
+  let b = null;
+  if (pick) { try { b = await client.downloadMedia(f.msg, { thumb: pick.i }); } catch (e) { console.warn("thumb size", e); } }
+  if (!b || !b.length) b = await client.downloadMedia(f.msg, { thumb: 0 });
+  if (!b || !b.length) return null;
   u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); return u;
 }
 async function thumb(btn) {
