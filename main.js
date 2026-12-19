@@ -18,6 +18,7 @@ const P = {
   head: "M4 14v-2a8 8 0 0 1 16 0v2 M4 14h4v6H4z M16 14h4v6h-4z", lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8h.01",
   out: "M10 4H5v16h5 M16 8l4 4-4 4 M20 12H9", chev: "M9 6l6 6-6 6", x: "M6 6l12 12 M18 6 6 18", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01", gauge: "M4 17a9 9 0 1 1 16 0 M12 14l4-4",
+  cdn: "M6 9l6 6 6-6", cup: "M6 15l6-6 6 6", warn: "M12 8v5 M12 16.5h.01 M12 3l10 18H2z", retry: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
 const KI = { photo: "photo", video: "video", audio: "music", doc: "doc" }, KN = { photo: "Photos", video: "Videos", doc: "Docs", audio: "Audio" }, KC = { photo: "#1e3a8a", video: "#2563eb", doc: "#60a5fa", audio: "#93c5fd" };
@@ -108,14 +109,65 @@ async function fastGet(f, onP, write) {
   await Promise.all(Array.from({ length: Math.min(SP.d, 8, n) }, (_, k) => w(k)));
   return chunks;
 }
-async function getFile(f, write) {
+/* ---------- download panel (UI only: shows progress of downloads that are already running) ---------- */
+const DR = 28, DC = 2 * Math.PI * DR;
+let DL = [], dId = 0, dMin = false, dAuto = 0;
+const dAct = () => DL.some((i) => i.st === "dn");
+function dlAdd(f) {
+  clearTimeout(dAuto); if (!dAct() && !DL.some((i) => i.st === "err")) DL = [];
+  DL = DL.filter((i) => i.fid !== f.id);
+  const it = { id: ++dId, fid: f.id, f, name: f.name, size: f.size || 1, kind: f.kind, st: "dn", got: 0, sp: 0, lt: Date.now(), lg: 0 };
+  DL.push(it); dMin = false; drawD(); return it;
+}
+function dlProg(it, a, t) {
+  const now = Date.now(); it.got = Number(a); if (Number(t)) it.size = Number(t);
+  const dt = (now - it.lt) / 1000; if (dt >= 0.6) { const v = (it.got - it.lg) / dt; it.sp = it.sp ? it.sp * 0.6 + v * 0.4 : v; it.lt = now; it.lg = it.got; }
+  liveD();
+}
+const dlOk = (it) => { it.st = "ok"; it.got = it.size; it.sp = 0; drawD(); if (!dAct() && !DL.some((i) => i.st === "err")) dAuto = setTimeout(() => { if (!dAct()) { DL = DL.filter((i) => i.st === "err"); drawD(); } }, 6000); };
+const dlErr = (it, e) => { it.st = "err"; it.msg = errText(e); it.sp = 0; drawD(); };
+function dStats() {
+  let tot = 0, got = 0, sp = 0, rem = 0;
+  for (const i of DL) { tot += i.size; got += i.st === "ok" ? i.size : i.got; if (i.st === "dn") { sp += i.sp; rem += i.size - i.got; } }
+  return { n: DL.length, ok: DL.filter((i) => i.st === "ok").length, err: DL.some((i) => i.st === "err"), act: dAct(), pct: tot ? Math.min(100, Math.round(got / tot * 100)) : 0, sp, eta: sp > 1 ? rem / sp : 0 };
+}
+function liveD() {
+  const s = dStats(), mb = (s.sp / 1048576).toFixed(1);
+  if ($("dfg")) $("dfg").style.strokeDashoffset = DC * (1 - s.pct / 100);
+  if ($("dpc")) $("dpc").textContent = s.pct + "%";
+  if ($("dss")) $("dss").textContent = s.sp > 1 ? `${mb} MB/s \u00b7 ${fmtT(s.eta)} left` : "Starting...";
+  for (const i of DL) if (i.st === "dn") { const b = $("dp" + i.id), t = $("dt" + i.id); if (b) b.style.width = Math.round(i.got / i.size * 100) + "%"; if (t) t.textContent = `${fmt(i.got)} of ${fmt(i.size)}`; }
+  if ($("dmp")) $("dmp").style.width = s.pct + "%";
+  if ($("dms")) $("dms").textContent = s.pct + "%" + (s.sp > 1 ? ` \u00b7 ${mb} MB/s` : "");
+}
+const dRow = (it) => {
+  const on = it.st === "dn";
+  const body = on ? `<div class="dpb"><div id="dp${it.id}" style="width:${Math.round(it.got / it.size * 100)}%"></div></div><small id="dt${it.id}">${fmt(it.got)} of ${fmt(it.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${it.st === "ok" ? fmt(it.size) + " \u00b7 Saved" : esc(it.msg || "Download failed")}</small>`;
+  const a = it.st === "ok" ? `<span class="dck">${ic("check", 15)}</span>` : it.st === "err" ? `<button class="bt" data-a="drt:${it.id}">${ic("retry", 15)}Retry</button>` : "";
+  return `<div class="dfr ${on ? "on" : it.st}"><div class="dti">${ic(it.st === "err" ? "warn" : KI[it.kind] || "doc", 21)}</div><div class="dnm f1"><b>${esc(it.name)}</b>${body}</div>${a}</div>`;
+};
+function drawD() {
+  const el = $("dl"), mn = $("dlm");
+  if (!DL.length) { el.classList.add("hide"); mn.classList.add("hide"); document.documentElement.style.setProperty("--dh", "0px"); return; }
+  const s = dStats(), done = !s.act && !s.err, title = s.act ? "Downloading" : s.err ? "Needs attention" : "All done";
+  if (dMin) {
+    el.classList.add("hide"); mn.classList.remove("hide"); document.documentElement.style.setProperty("--dh", "74px");
+    mn.innerHTML = `<div class="row" data-a="dexp"><div class="dmt ${s.act ? "dpulse" : ""}">${ic(s.act ? "down" : s.err ? "warn" : "check", 20)}</div><div class="f1"><b>${title}${s.act && s.n > 1 ? ` \u00b7 ${s.ok} of ${s.n}` : ""}</b><small id="dms">${s.act ? s.pct + "%" : s.err ? "Tap to retry" : "Saved to your device"}</small></div><button data-a="dexp">${ic("cup", 22)}</button>${s.act ? "" : `<button data-a="dx">${ic("x", 19)}</button>`}</div><div class="dln"><div id="dmp" style="width:${s.pct}%"></div></div>`;
+    liveD(); return;
+  }
+  mn.classList.add("hide"); el.classList.remove("hide");
+  const sub = s.act ? (s.n === 1 ? "1 file" : `${s.ok} of ${s.n} done`) + " \u00b7 Keep this page open" : s.err ? "Some files failed" : `${s.ok} ${s.ok === 1 ? "file" : "files"} saved`;
+  el.innerHTML = `<div class="dgrab"></div><div class="dsum"><div class="dring"><svg width="64" height="64" viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="${DR}"/><circle id="dfg" class="fg" cx="32" cy="32" r="${DR}" stroke-dasharray="${DC}" stroke-dashoffset="${DC * (1 - s.pct / 100)}"/></svg><div id="dpc">${done ? ic("check", 26) : s.pct + "%"}</div></div><div class="f1"><b>${title}</b><small>${sub}</small><small id="dss">${s.act ? "Starting..." : done ? "Saved to your device" : "Tap Retry to try again"}</small></div><button class="drb" data-a="${s.act ? "dmin" : "dx"}">${ic(s.act ? "cdn" : "x", s.act ? 20 : 18)}</button></div><div>${DL.map(dRow).join("")}</div>${done ? `<button class="bt p" style="width:100%;margin-top:12px" data-a="dx">Done</button>` : ""}`;
+  document.documentElement.style.setProperty("--dh", el.offsetHeight + 24 + "px"); liveD();
+}
+async function getFile(f, write, dli) {
   f = await ready(f); if (!f.msg) throw new Error("File not found. Refresh the page and try again.");
-  status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast", lastD = 0;
-  const onP = (a, t) => { const now = Date.now(); if (now - lastD < 200 && a < t) return; lastD = now; const s = (now - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
+  if (!dli) status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast", lastD = 0;
+  const onP = (a, t) => { const now = Date.now(); if (now - lastD < 200 && a < t) return; lastD = now; if (dli) { dlProg(dli, a, t); return; } const s = (now - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
   let out;
   try { out = await fastGet(f, onP, write); }
   catch (e) { const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP }); if (write) { await write(0, b); out = null; } else out = [b]; }
-  status(); return out;
+  if (!dli) status(); return out;
 }
 async function fileBuf(f) {
   const ch = await getFile(f); let t = 0; for (const c of ch) t += c.length;
@@ -124,8 +176,12 @@ async function fileBuf(f) {
 async function download(f) {
   let h = null;
   if (window.showSaveFilePicker && f.size > 20e6) { try { h = await window.showSaveFilePicker({ suggestedName: f.name }); } catch (e) { if (e && e.name === "AbortError") return; h = null; } }
-  if (h) { const ws = await h.createWritable(); try { await getFile(f, (pos, data) => ws.write({ type: "write", position: pos, data })); await ws.close(); } catch (e) { try { await ws.abort(); } catch (_) {} throw e; } return; }
-  const ch = await getFile(f), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(ch, { type: f.mime })); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  const it = dlAdd(f);
+  try {
+    if (h) { const ws = await h.createWritable(); try { await getFile(f, (pos, data) => ws.write({ type: "write", position: pos, data }), it); await ws.close(); } catch (e) { try { await ws.abort(); } catch (_) {} throw e; } }
+    else { const ch = await getFile(f, undefined, it), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(ch, { type: f.mime })); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    dlOk(it);
+  } catch (e) { dlErr(it, e); }
 }
 async function shareFiles(list) {
   const fs = []; for (const f of list) fs.push(new File([await fileBuf(f)], f.name, { type: f.mime || "application/octet-stream" }));
@@ -136,9 +192,9 @@ async function del(ids) { for (const id of ids) await client.deleteMessages("me"
 async function toFolder(ids, name) { for (const id of ids) { const f = byId(id); status("Updating..."); await setCap(f, name, f.pls); } sel.clear(); status(); render(); }
 
 /* ---------- upload queue ---------- */
-let UQ = [], uBusy = false, uOpen = false, uT;
+let UQ = [], uBusy = false, uOpen = false, uMin = false, uT;
 const curFolder = () => tab === "files" ? folder : tab === "photos" ? album : "";
-function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; drawU(); runU(); }
+function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; uMin = false; drawU(); runU(); }
 async function fastUp(it) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
@@ -167,12 +223,27 @@ async function runU() {
   if (!UQ.some((i) => i.st === "err")) { clearTimeout(uT); uT = setTimeout(() => { if (!uBusy) { uOpen = false; UQ = []; drawU(); } }, 2200); }
 }
 function drawU() {
-  const el = $("up"); if (!uOpen || !UQ.length) { el.classList.add("hide"); return; }
-  const n = UQ.length, ok = UQ.filter((i) => i.st === "ok").length, act = UQ.some((i) => i.st === "up" || i.st === "wait"), cur = UQ.find((i) => i.st === "up");
-  const pct = Math.round((ok + (cur ? cur.p : 0)) / n * 100);
-  el.classList.remove("hide");
-  el.innerHTML = `<div class="row sp"><div><div class="t16" style="font-size:15px">${act ? `Uploading ${Math.min(ok + 1, n)} of ${n}` : "Upload complete"}</div><small>${act ? "Keep this page open until it finishes" : "Your files are saved in Telegram"}</small></div><button class="ib" data-a="uc">${ic("x", 20)}</button></div><div class="pbar"><div style="width:${pct}%"></div></div>` +
-    UQ.map((it, i) => `<div class="r"><span class="fi">${ic(KI[kind({ mime: it.file.type, name: it.file.name })], 22)}</span><div class="n f1"><b>${esc(it.file.name)}</b>${it.st === "up" ? `<div class="pbar"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${fmt(it.file.size * it.p)} of ${fmt(it.file.size)}${it.sp ? " \u00b7 " + it.sp : ""}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting", ok: fmt(it.file.size), err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`}</div>${it.st === "ok" ? `<span class="chk">${ic("check", 14)}</span>` : it.st === "err" ? `<button class="bt" style="padding:5px 12px;font-size:12px" data-a="ur:${i}">Retry</button>` : it.st === "cx" ? "" : `<button class="ib" data-a="ux:${i}">${ic("x", 18)}</button>`}</div>`).join("");
+  const el = $("up"), mn = $("upm"), V = document.documentElement.style;
+  if (!uOpen || !UQ.length) { el.classList.add("hide"); mn.classList.add("hide"); V.setProperty("--uh", "0px"); return; }
+  const n = UQ.length, ok = UQ.filter((i) => i.st === "ok").length, err = UQ.some((i) => i.st === "err"), act = UQ.some((i) => i.st === "up" || i.st === "wait"), cur = UQ.find((i) => i.st === "up"), done = !act && !err;
+  const q = UQ.filter((i) => i.st !== "cx"), tot = q.reduce((a, i) => a + i.file.size, 0) || 1, got = q.reduce((a, i) => a + (i.st === "ok" ? i.file.size : i.st === "up" || i.st === "err" ? i.file.size * i.p : 0), 0), pct = Math.min(100, Math.round(got / tot * 100));
+  const bps = cur && parseFloat(cur.sp) ? parseFloat(cur.sp) * 1048576 : 0, rem = q.filter((i) => i.st === "wait" || i.st === "up").reduce((a, i) => a + i.file.size * (1 - i.p), 0);
+  const title = act ? "Uploading" : err ? "Needs attention" : "Upload complete", spd = bps ? `${cur.sp} \u00b7 ${fmtT(rem / bps)} left` : "Starting...";
+  if (uMin) {
+    el.classList.add("hide"); mn.classList.remove("hide");
+    mn.innerHTML = `<div class="row" data-a="uexp"><div class="dmt ${act ? "dpulse" : ""}">${ic(act ? "up" : err ? "warn" : "check", 20)}</div><div class="f1"><b>${title}${act ? ` \u00b7 ${Math.min(ok + 1, n)} of ${n}` : ""}</b><small>${act ? pct + "%" + (bps ? " \u00b7 " + cur.sp : "") : err ? "Tap to retry" : "Saved in Telegram"}</small></div><button data-a="uexp">${ic("cup", 22)}</button>${act ? "" : `<button data-a="uc">${ic("x", 19)}</button>`}</div><div class="dln"><div style="width:${pct}%"></div></div>`;
+    V.setProperty("--uh", mn.offsetHeight + 8 + "px"); return;
+  }
+  mn.classList.add("hide"); el.classList.remove("hide");
+  const sub = act ? `${Math.min(ok + 1, n)} of ${n} files \u00b7 Keep this page open` : err ? "Some files failed" : `${ok} ${ok === 1 ? "file" : "files"} saved in Telegram`;
+  const rows = UQ.map((it, i) => {
+    const on = it.st === "up", sz = it.file.size;
+    const body = on ? `<div class="dpb"><div style="width:${Math.round(it.p * 100)}%"></div></div><small>${it.cx ? "Cancelling..." : fmt(sz * it.p) + " of " + fmt(sz) + (it.sp ? " \u00b7 " + it.sp : "")}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${{ wait: "Waiting \u00b7 " + fmt(sz), ok: fmt(sz) + " \u00b7 Uploaded", err: "Upload failed", cx: "Cancelled" }[it.st]}</small>`;
+    const a = it.st === "ok" ? `<span class="dck">${ic("check", 15)}</span>` : it.st === "err" ? `<button class="bt" data-a="ur:${i}">${ic("retry", 15)}Retry</button>` : it.st === "cx" || it.cx ? "" : `<button class="drb l" data-a="ux:${i}">${ic("x", 16)}</button>`;
+    return `<div class="dfr ${on ? "on" : it.st}"><div class="dti">${ic(it.st === "err" ? "warn" : KI[kind({ mime: it.file.type, name: it.file.name })], 21)}</div><div class="dnm f1"><b>${esc(it.file.name)}</b>${body}</div>${a}</div>`;
+  }).join("");
+  el.innerHTML = `<div class="dgrab"></div><div class="dsum"><div class="dring"><svg width="64" height="64" viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="${DR}"/><circle class="fg" cx="32" cy="32" r="${DR}" stroke-dasharray="${DC}" stroke-dashoffset="${DC * (1 - pct / 100)}"/></svg><div>${done ? ic("check", 26) : pct + "%"}</div></div><div class="f1"><b>${title}</b><small>${sub}</small><small>${act ? spd : done ? "All files are safe" : "Tap Retry to try again"}</small></div><button class="drb" data-a="${act ? "umin" : "uc"}">${ic(act ? "cdn" : "x", act ? 20 : 18)}</button></div><div>${rows}</div>${done ? `<button class="bt p" style="width:100%;margin-top:12px" data-a="uc">Done</button>` : ""}`;
+  V.setProperty("--uh", el.offsetHeight + 8 + "px");
 }
 
 /* ---------- modals ---------- */
@@ -279,9 +350,17 @@ function profileV() {
   <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.0")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
 }
 const cache = new Map();
+async function getThumb(f) {
+  let u = cache.get(f.id); if (u) return u;
+  f = await ready(f); if (!f.msg) return null;
+  const m = f.msg.media, sz = ((m && m.document && m.document.thumbs) || (m && m.photo && m.photo.sizes) || []).filter((x) => x.w && x.h).sort((a, b) => b.w - a.w);
+  const best = sz.find((x) => x.w <= 400) || sz[0];
+  const b = await client.downloadMedia(f.msg, { thumb: best || 0 }); if (!b || !b.length) return null;
+  u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); return u;
+}
 async function thumb(btn) {
-  let f = byId(btn.dataset.t); if (!f) return;
-  try { f = await ready(f); if (!f.msg) return; let u = cache.get(f.id); if (!u) { const b = await client.downloadMedia(f.msg, { thumb: 0 }); if (!b || !b.length) return; u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); }
+  const f = byId(btn.dataset.t); if (!f) return;
+  try { const u = await getThumb(f); if (!u) return;
     btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) {}
 }
 function render(keep) {
@@ -347,6 +426,7 @@ function viewer(id) {
   const draw = async () => {
     const f = l[i];
     el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im"><span class="spn"></span></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
+    if (!iC.get(f.id)) getThumb(f).then((tu) => { const im = $("im"); if (tu && im && el.isConnected && l[i] === f && !iC.get(f.id)) im.innerHTML = `<img src="${tu}"><span class="spn" style="position:absolute;bottom:16px;right:16px"></span>`; }).catch(() => {});
     try { let u = iC.get(f.id); if (!u && f.size < 30e6) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" })); iC.set(f.id, u); }
       const im = $("im"); if (im && el.isConnected && l[i] === f) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {}
   };
@@ -380,6 +460,9 @@ const act = {
   shuf: () => { const l = trackList().sort(() => Math.random() - .5); if (l.length) playQ(l, 0); },
   mt: () => { AU.paused ? AU.play() : AU.pause(); }, mn: () => nextT(1), mb: () => nextT(-1),
   uc: () => { clearTimeout(uT); uOpen = false; if (!uBusy) UQ = []; drawU(); }, ur: (x) => { UQ[x].st = "wait"; UQ[x].p = 0; drawU(); runU(); }, ux: (x) => { const it = UQ[x]; if (it.st === "wait") it.st = "cx"; else it.cx = true; drawU(); },
+  dmin: () => { dMin = true; drawD(); }, dexp: () => { dMin = false; drawD(); }, dx: () => { clearTimeout(dAuto); DL = DL.filter((i) => i.st === "dn"); drawD(); },
+  drt: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it) download(it.f); },
+  umin: () => { uMin = true; drawU(); }, uexp: () => { uMin = false; drawU(); },
   spd: () => speedTest(),
   lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} localStorage.removeItem("session"); location.reload(); }),
 };
