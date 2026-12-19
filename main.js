@@ -347,11 +347,18 @@ function audioV() {
 function profileV() {
   const tot = files.reduce((a, f) => a + f.size, 0), r = (i, t, s) => `<div class="pr">${ic(i, 22)}<div><b>${t}</b><small>${s}</small></div><span class="cv">${ic("chev", 18)}</span></div>`;
   return `<div class="row"><button class="bk" data-a="tab:home">${ic("back", 19)}</button><div class="t16">Profile</div></div><div class="pc"><div class="av2">${esc(me.i)}</div><div><b>${esc(me.n)}</b><small>${esc(me.p)}</small></div></div>
-  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (fast preview)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
+  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (cached preview)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
 }
 const cache = new Map();
+const idb = new Promise((res) => { try { const r = indexedDB.open("md-cache", 1); r.onupgradeneeded = () => { r.result.createObjectStore("t"); r.result.createObjectStore("f"); }; r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } });
+const idbGet = async (st, k) => { const d = await idb; if (!d) return null; return new Promise((res) => { try { const q = d.transaction(st).objectStore(st).get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch (e) { res(null); } }); };
+const idbPut = async (st, k, v) => { const d = await idb; if (!d) return; return new Promise((res) => { try { const tx = d.transaction(st, "readwrite"); tx.objectStore(st).put(v, k); tx.oncomplete = tx.onerror = tx.onabort = () => res(); } catch (e) { res(); } }); };
+const idbClear = async () => { const d = await idb; if (!d) return; try { const tx = d.transaction(["t", "f"], "readwrite"); tx.objectStore("t").clear(); tx.objectStore("f").clear(); } catch (e) {} };
+async function idbTrim() { const d = await idb; if (!d) return; try { const tx = d.transaction("f", "readwrite"), st = tx.objectStore("f"), all = [];
+  st.openCursor().onsuccess = (e) => { const c = e.target.result; if (c) { all.push({ k: c.key, t: c.value.t, n: c.value.n }); c.continue(); } else { let tot = all.reduce((x, y) => x + y.n, 0); all.sort((x, y) => x.t - y.t); for (const x of all) { if (tot <= 300e6) break; st.delete(x.k); tot -= x.n; } } }; } catch (e) {} }
 async function getThumb(f) {
   let u = cache.get(f.id); if (u) return u;
+  const sb = await idbGet("t", f.id); if (sb) { u = URL.createObjectURL(sb); cache.set(f.id, u); return u; }
   f = await ready(f); if (!f.msg) return null;
   const m = f.msg.media, all = (m && m.document && m.document.thumbs) || (m && m.photo && m.photo.sizes) || [];
   const cand = all.map((x, i) => ({ i, w: x.w || 0, t: x.className })).filter((x) => x.w && x.t === "PhotoSize").sort((x, y) => y.w - x.w);
@@ -360,7 +367,8 @@ async function getThumb(f) {
   if (pick) { try { b = await client.downloadMedia(f.msg, { thumb: pick.i }); } catch (e) { console.warn("thumb size", e); } }
   if (!b || !b.length) b = await client.downloadMedia(f.msg, { thumb: 0 });
   if (!b || !b.length) return null;
-  u = URL.createObjectURL(new Blob([b], { type: "image/jpeg" })); cache.set(f.id, u); return u;
+  const bl = new Blob([b], { type: "image/jpeg" }); idbPut("t", f.id, bl);
+  u = URL.createObjectURL(bl); cache.set(f.id, u); return u;
 }
 async function thumb(btn) {
   const f = byId(btn.dataset.t); if (!f) return;
@@ -431,8 +439,9 @@ function viewer(id) {
     const f = l[i];
     el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im"><span class="spn"></span></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
     const ok = () => { const im = $("im"); return im && el.isConnected && l[i] === f ? im : null; };
-    const showFull = async () => { try { let u = iC.get(f.id); if (!u && f.size < 30e6) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" })); iC.set(f.id, u); }
+    const showFull = async () => { try { let u = iC.get(f.id); if (!u && f.size < 30e6) { const bl = new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" }); u = URL.createObjectURL(bl); iC.set(f.id, u); idbPut("f", f.id, { b: bl, t: Date.now(), n: bl.size }).then(idbTrim); }
       const im = ok(); if (im) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {} };
+    if (!iC.get(f.id)) { const r = await idbGet("f", f.id); if (r && r.b) iC.set(f.id, URL.createObjectURL(r.b)); }
     if (iC.get(f.id)) { showFull(); return; }
     const big = f.size > 1.5e6, btn = `<button class="bt p" id="vfull" style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);padding:8px 16px;font-size:13px;white-space:nowrap">Load full quality · ${fmt(f.size)}</button>`;
     if (!big) { showFull(); }
@@ -474,7 +483,7 @@ const act = {
   drt: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it) download(it.f); },
   umin: () => { uMin = true; drawU(); }, uexp: () => { uMin = false; drawU(); },
   spd: () => speedTest(),
-  lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} localStorage.removeItem("session"); location.reload(); }),
+  lo: () => confirmD("Log out of My Drive?", "Your files stay safe in your Telegram account. You can log in again anytime with your phone number.", "Log out", async () => { try { await client.invoke(new Api.auth.LogOut()); } catch (e) {} await idbClear(); localStorage.removeItem("session"); location.reload(); }),
 };
 document.addEventListener("click", (e) => { const el = e.target.closest("[data-a]"); if (!el) return; const s = el.dataset.a, i = s.indexOf(":"), a = i < 0 ? s : s.slice(0, i), x = i < 0 ? "" : s.slice(i + 1); if (act[a]) act[a](x); });
 document.addEventListener("input", (e) => {
