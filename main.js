@@ -304,7 +304,8 @@ function skelV() {
 }
 const PP = 512 * 1024, SPM = [["Standard", 1], ["Parallel", 8], ["Fast", 16], ["Max", 32]];
 const rid = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807");
-async function timed(run, ms) { const st = { b: 0, stop: false }, t0 = Date.now(), p = run(st).catch(() => {}); await Promise.race([p, new Promise((r) => setTimeout(r, ms))]); st.stop = true; const s = (Date.now() - t0) / 1000; return st.b ? st.b / 1048576 / s : null; }
+let lastErr = "";
+async function timed(run, ms) { lastErr = ""; const st = { b: 0, stop: false }, t0 = Date.now(), p = run(st).catch((e) => { lastErr = String((e && (e.errorMessage || e.message)) || e).slice(0, 80); console.warn("speed test error", e); }); await Promise.race([p, new Promise((r) => setTimeout(r, ms))]); st.stop = true; const s = (Date.now() - t0) / 1000; return st.b ? st.b / 1048576 / s : null; }
 async function upRun(st, c) {
   const cs = await conns(), id = rid(), src = new Uint8Array(PP).map((_, i) => (i * 31 + 7) & 255), n = 400; let k = 0;
   const w = async (j) => { const cl = cs[j % cs.length]; while (!st.stop) { const i = k++; if (i >= n) return; await cl.invoke(new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes: Buffer.from(src) })); st.b += PP; } };
@@ -324,14 +325,14 @@ async function speedTest() {
     el.innerHTML = SPM.map(([n], i) => { const b = i === bi && sc[i] > 0; return `<div style="display:grid;grid-template-columns:1fr 78px 78px;align-items:center;padding:10px;border-radius:14px;font-size:14px;${b ? "background:#e4ecfb;border:1.5px solid #2563eb" : "background:#f4f6f9;border:1.5px solid transparent"}"><span style="display:flex;align-items:center;gap:6px">${n}${b ? '<span style="background:#2563eb;color:#fff;font-size:10px;padding:1px 7px;border-radius:8px">Best</span>' : ""}</span>${cell(R[i].u, i === bu)}${cell(R[i].d, i === bd)}</div>`; }).join(""); };
   const msg = (t) => { const e = $("stm"); if (e) e.textContent = t; }, my = ++stRun;
   modal(`<div class="row sp"><div><div class="t16">Speed test</div><small>Nothing is saved to your Telegram</small></div><button class="ib" data-a="hx:${reg(() => { stRun++; closeM(); })}">${ic("x", 20)}</button></div><div style="display:grid;grid-template-columns:1fr 78px 78px;font-size:11px;color:#64748b;padding:0 10px"><span>Method</span><span style="text-align:right">Upload</span><span style="text-align:right">Download</span></div><div id="stb" style="display:flex;flex-direction:column;gap:8px"></div><div id="stm" style="font-size:13px;color:#334155;min-height:20px"></div><div class="row"><button class="bt f1" data-a="hx:${reg(() => { stRun++; closeM(); speedTest(); })}">Run again</button><button class="bt p f1" data-a="hx:${reg(() => { stRun++; closeM(); })}">Done</button></div>`);
-  draw();
+  draw(); msg("Opening connections..."); const nc = (await conns()).length;
   for (let i = 0; i < SPM.length; i++) {
     if (my !== stRun) return;
     R[i].u = "Testing..."; draw(); msg("Testing upload: " + SPM[i][0]);
-    R[i].u = (await timed((st) => upRun(st, SPM[i][1]), 6000)); if (my !== stRun) return; if (R[i].u === null) R[i].u = "Failed"; draw();
-    if (dl) { R[i].d = "Testing..."; draw(); msg("Testing download: " + SPM[i][0]); R[i].d = (await timed((st) => downRun(st, SPM[i][1], dl), 6000)); if (my !== stRun) return; if (R[i].d === null) R[i].d = "Failed"; draw(); } else R[i].d = "-";
+    R[i].u = (await timed((st) => upRun(st, SPM[i][1]), 10000)); if (my !== stRun) return; if (R[i].u === null) { R[i].u = "Failed"; if (lastErr) msg("Upload: " + lastErr); } draw();
+    if (dl) { R[i].d = "Testing..."; draw(); msg("Testing download: " + SPM[i][0]); R[i].d = (await timed((st) => downRun(st, SPM[i][1], dl), 10000)); if (my !== stRun) return; if (R[i].d === null) { R[i].d = "Failed"; if (lastErr) msg("Download: " + lastErr); } draw(); } else R[i].d = "-";
   }
-  done = true; draw();
+  done = true; draw(); console.info("speed test connections:", nc);
   const bu = mx("u"), bd = mx("d"); if (bu >= 0) SP.u = SPM[bu][1]; if (bd >= 0) SP.d = SPM[bd][1]; localStorage.setItem("sp2", JSON.stringify(SP));
   msg(bu >= 0 && bd >= 0 ? (bu === bd ? `Using ${SPM[bu][0]} for uploads and downloads` : `Using ${SPM[bu][0]} for uploads and ${SPM[bd][0]} for downloads`) : bu >= 0 ? `Using ${SPM[bu][0]} for uploads. Keep a file over 12 MB in your drive to test downloads.` : "Test failed. Check your connection and try again.");
 }
