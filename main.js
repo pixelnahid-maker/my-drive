@@ -54,7 +54,7 @@ client.setLogLevel("error");
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
 const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
-const POOL_N = Math.min(8, Number(localStorage.getItem("pool") ?? 3)); /* extra connections; open the site with ?pool=0 to use only the main connection */
+const POOL_N = Math.min(8, Number(localStorage.getItem("pool") ?? 5)); /* extra connections; open the site with ?pool=0 to use only the main connection */
 let poolP = null;
 function getPool() {
   if (!poolP) poolP = (async () => {
@@ -67,6 +67,8 @@ function getPool() {
   return poolP;
 }
 const conns = async () => [client, ...(await getPool())];
+/* files can live on another Telegram DC than the account home DC: pass that DC to invoke() so gramjs uses an exported sender there (no FILE_MIGRATE -> no slow fallback) */
+const dcArg = (cl, dc) => (dc && dc !== cl.session.dcId ? dc : undefined);
 const withT = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => rj(new Error((what || "request") + " timed out")), ms); })]).finally(() => clearTimeout(t)); };
 const errText = (e) => String((e && (e.errorMessage || e.message)) || e).slice(0, 70);
 
@@ -124,13 +126,13 @@ async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.i
 async function fastGet(f, onP, write) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
-  const size = Number(d.size), CH = 128 * 1024, n = Math.ceil(size / CH), cs = await conns(), chunks = write ? null : new Array(n); let next = 0, got = 0;
+  const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), cs = await conns(), chunks = write ? null : new Array(n); let next = 0, got = 0;
   const w = async (k) => { let c = cs[k % cs.length]; for (;;) { const i = next++; if (i >= n) return;
-    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 45000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 60000, "download part"); }
+    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }), dcArg(c, fdc)), 45000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }), dcArg(client, fdc)), 60000, "download part"); }
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(SP.d, 8, n) }, (_, k) => w(k)));
+  await Promise.all(Array.from({ length: Math.min(SP.d, 16, n) }, (_, k) => w(k)));
   return chunks;
 }
 /* ---------- download panel (UI only: shows progress of downloads that are already running) ---------- */
@@ -441,8 +443,8 @@ async function upRun(st, c) {
   await Promise.all(Array.from({ length: c }, (_, j) => w(j)));
 }
 async function downRun(st, c, f) {
-  const cs = await conns(), d = f.msg.media.document, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / PP); let k = 0;
-  const w = async (j) => { const cl = cs[j % cs.length]; while (!st.stop) { const i = k++; if (i >= n) return; const r = await cl.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP })); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
+  const cs = await conns(), d = f.msg.media.document, fdc = d.dcId, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / PP); let k = 0;
+  const w = async (j) => { const cl = cs[j % cs.length]; while (!st.stop) { const i = k++; if (i >= n) return; const r = await cl.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP }), dcArg(cl, fdc)); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
   await Promise.all(Array.from({ length: c }, (_, j) => w(j)));
 }
 async function speedTest() {
