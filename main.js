@@ -1,6 +1,5 @@
 import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
-import { CustomFile } from "telegram/client/uploads";
 import { Buffer } from "buffer";
 import bigInt from "big-integer";
 
@@ -35,7 +34,7 @@ const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean)
 const plNames = () => [...new Set([...exP, ...files.flatMap((f) => f.pls)])];
 const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voice/i.test(n) ? "mic" : "music";
 const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
-const SP = JSON.parse(localStorage.getItem("sp") || '{"u":6,"d":6}');
+const SP = (() => { try { const v = JSON.parse(localStorage.getItem("sp") || '{"u":4,"d":4}'); const allowed = [1, 2, 4, 6, 8]; return { u: allowed.includes(v.u) ? v.u : 4, d: allowed.includes(v.d) ? v.d : 4 }; } catch { return { u: 4, d: 4 }; } })();
 let loadP = Promise.resolve();
 let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%(.*)$/.exec(t || ""); el.replaceChildren();
   if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%" + m[3]; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
@@ -80,19 +79,23 @@ async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.i
 async function fastGet(f, onP) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
-  const size = Number(d.size), CH = 512 * 1024, n = Math.ceil(size / CH), out = new Uint8Array(size); let next = 0, got = 0;
-  const w = async () => { for (;;) { const i = next++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); if (!r.bytes) throw new Error("redirect"); out.set(r.bytes, i * CH); got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(SP.d, n) }, w)); return out;
+  // Telegram GetFile supports up to 1 MiB per request. Keep parts separately
+  // so large downloads do not need a second contiguous full-file Uint8Array.
+  const size = Number(d.size), CH = 1024 * 1024, n = Math.ceil(size / CH), parts = new Array(n); let next = 0, got = 0;
+  const w = async () => { for (;;) { const i = next++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); if (!r.bytes || !r.bytes.length) throw new Error("redirect"); parts[i] = r.bytes; got += r.bytes.length; onP(got, size); } };
+  const results = await Promise.allSettled(Array.from({ length: Math.min(SP.d, n) }, w));
+  const failed = results.find((x) => x.status === "rejected"); if (failed) throw failed.reason;
+  return new Blob(parts, { type: f.mime || "application/octet-stream" });
 }
 async function fileBuf(f) {
   f = await ready(f); if (!f.msg) throw new Error("File not found. Refresh the page and try again.");
   status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast";
   const onP = (a, t) => { const s = (Date.now() - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
   let b;
-  try { b = await fastGet(f, onP); } catch (e) { console.warn("fast download failed", e); tag = "normal"; b = await client.downloadMedia(f.msg, { progressCallback: onP }); }
+  try { b = await fastGet(f, onP); } catch (e) { console.warn("fast download failed", e); tag = "normal"; const raw = await client.downloadMedia(f.msg, { progressCallback: onP }); b = new Blob([raw], { type: f.mime || "application/octet-stream" }); }
   status(); return b;
 }
-async function download(f) { const b = await fileBuf(f), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([b], { type: f.mime })); a.download = f.name; a.click(); }
+async function download(f) { const b = await fileBuf(f), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); }
 async function shareFiles(list) {
   const fs = []; for (const f of list) fs.push(new File([await fileBuf(f)], f.name, { type: f.mime || "application/octet-stream" }));
   if (navigator.canShare && navigator.canShare({ files: fs })) { try { await navigator.share({ files: fs }); } catch (e) {} }
@@ -105,7 +108,7 @@ async function toFolder(ids, name) { for (const id of ids) { const f = byId(id);
 let UQ = [], uBusy = false, uOpen = false, uT;
 const curFolder = () => tab === "files" ? folder : tab === "photos" ? album : "";
 function enqueue(list) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st === "wait" || i.st === "up")) UQ = []; const fo = curFolder(); list.forEach((file) => UQ.push({ file, st: "wait", p: 0, fo })); uOpen = true; drawU(); runU(); }
-async function fastUp(it) {
+async function fastUp(it, workers = SP.u) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
   const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0;
@@ -115,7 +118,8 @@ async function fastUp(it) {
     let ok = false; for (let a = 0; a < 3 && !ok; a++) { try { ok = await client.invoke(req); } catch (e) { if (a === 2) throw e; } }
     if (!ok) throw new Error("part failed");
     sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; drawU(); } };
-  await Promise.all(Array.from({ length: Math.min(SP.u, n) }, w));
+  const results = await Promise.allSettled(Array.from({ length: Math.min(workers, n) }, w));
+  const failed = results.find((x) => x.status === "rejected"); if (failed) throw failed.reason;
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
   const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
   const r = await client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []), randomId: rnd() }));
@@ -125,8 +129,7 @@ async function runU() {
   if (uBusy) return; uBusy = true;
   for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
     try { let mid;
-      try { mid = await fastUp(it); } catch (e) { if (it.cx) throw e; console.warn("fast upload failed", e); it.sp = "";
-        const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } }); mid = m.id; }
+      try { mid = await fastUp(it); } catch (e) { if (it.cx) throw e; console.warn("parallel upload failed; retrying with one worker", e); it.p = 0; it.sp = ""; drawU(); mid = await fastUp(it, 1); }
       if (it.cx) { if (mid) await client.deleteMessages("me", [mid], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = it.cx ? "cx" : "err"; }
     drawU(); }
   uBusy = false; await load();
@@ -271,17 +274,17 @@ function skelV() {
   if (tab === "photos") return `${sbx("", 44, 14)}${sbx("", 56, 16)}<div class="g">${Array.from({ length: 12 }, () => '<div class="sk" style="aspect-ratio:1;border-radius:10px"></div>').join("")}</div>`;
   return `${sbx("", 44, 14)}${sbx("", 56, 16)}${skRows(6)}`;
 }
-const PP = 64 * 1024, SPM = [["Standard", 1], ["Parallel", 6], ["Extra parallel", 16]];
+const UPP = 512 * 1024, DPP = 1024 * 1024, SPM = [["Standard", 1], ["Balanced", 4], ["High parallel", 8]];
 const rid = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807");
-async function timed(run, ms) { const st = { b: 0, stop: false }, t0 = Date.now(), p = run(st).catch(() => {}); await Promise.race([p, new Promise((r) => setTimeout(r, ms))]); st.stop = true; const s = (Date.now() - t0) / 1000; return st.b ? st.b / 1048576 / s : null; }
+async function timed(run, ms) { const st = { b: 0, stop: false }, t0 = Date.now(), p = run(st).catch(() => {}); await Promise.race([p, new Promise((r) => setTimeout(r, ms))]); st.stop = true; await Promise.race([p, new Promise((r) => setTimeout(r, 2000))]); const s = (Date.now() - t0) / 1000; return st.b ? st.b / 1048576 / s : null; }
 async function upRun(st, c) {
-  const id = rid(), src = new Uint8Array(PP).map((_, i) => (i * 31 + 7) & 255), n = 400; let k = 0;
-  const w = async () => { while (!st.stop) { const i = k++; if (i >= n) return; await client.invoke(new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes: Buffer.from(src) })); st.b += PP; } };
+  const id = rid(), src = new Uint8Array(UPP).map((_, i) => (i * 31 + 7) & 255), n = 400; let k = 0;
+  const w = async () => { while (!st.stop) { const i = k++; if (i >= n) return; await client.invoke(new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes: Buffer.from(src) })); st.b += UPP; } };
   await Promise.all(Array.from({ length: c }, w));
 }
 async function downRun(st, c, f) {
-  const d = f.msg.media.document, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / PP); let k = 0;
-  const w = async () => { while (!st.stop) { const i = k++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP })); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
+  const d = f.msg.media.document, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" }), n = Math.floor(Number(d.size) / DPP); let k = 0;
+  const w = async () => { while (!st.stop) { const i = k++; if (i >= n) return; const r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * DPP), limit: DPP })); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
   await Promise.all(Array.from({ length: c }, w));
 }
 async function speedTest() {
@@ -297,8 +300,8 @@ async function speedTest() {
   for (let i = 0; i < SPM.length; i++) {
     if (my !== stRun) return;
     R[i].u = "Testing..."; draw(); msg("Testing upload: " + SPM[i][0]);
-    R[i].u = (await timed((st) => upRun(st, SPM[i][1]), 6000)); if (my !== stRun) return; if (R[i].u === null) R[i].u = "Failed"; draw();
-    if (dl) { R[i].d = "Testing..."; draw(); msg("Testing download: " + SPM[i][0]); R[i].d = (await timed((st) => downRun(st, SPM[i][1], dl), 6000)); if (my !== stRun) return; if (R[i].d === null) R[i].d = "Failed"; draw(); } else R[i].d = "-";
+    R[i].u = (await timed((st) => upRun(st, SPM[i][1]), 8000)); if (my !== stRun) return; if (R[i].u === null) R[i].u = "Failed"; draw();
+    if (dl) { R[i].d = "Testing..."; draw(); msg("Testing download: " + SPM[i][0]); R[i].d = (await timed((st) => downRun(st, SPM[i][1], dl), 8000)); if (my !== stRun) return; if (R[i].d === null) R[i].d = "Failed"; draw(); } else R[i].d = "-";
   }
   done = true; draw();
   const bu = mx("u"), bd = mx("d"); if (bu >= 0) SP.u = SPM[bu][1]; if (bd >= 0) SP.d = SPM[bd][1]; localStorage.setItem("sp", JSON.stringify(SP));
