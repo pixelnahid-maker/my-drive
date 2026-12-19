@@ -347,7 +347,7 @@ function audioV() {
 function profileV() {
   const tot = files.reduce((a, f) => a + f.size, 0), r = (i, t, s) => `<div class="pr">${ic(i, 22)}<div><b>${t}</b><small>${s}</small></div><span class="cv">${ic("chev", 18)}</span></div>`;
   return `<div class="row"><button class="bk" data-a="tab:home">${ic("back", 19)}</button><div class="t16">Profile</div></div><div class="pc"><div class="av2">${esc(me.i)}</div><div><b>${esc(me.n)}</b><small>${esc(me.p)}</small></div></div>
-  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.0")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
+  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (fast preview)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
 }
 const cache = new Map();
 async function getThumb(f) {
@@ -365,7 +365,7 @@ async function getThumb(f) {
 async function thumb(btn) {
   const f = byId(btn.dataset.t); if (!f) return;
   try { const u = await getThumb(f); if (!u) return;
-    btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) {}
+    btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) { console.warn("thumb fail", e); btn.insertAdjacentHTML("beforeend", `<small style="position:absolute;left:4px;right:4px;bottom:24px;font-size:9px;line-height:1.1;color:#b91c1c;word-break:break-all">${esc(String((e && e.message) || e).slice(0, 70))}</small>`); }
 }
 function render(keep) {
   $("nav").innerHTML = [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="${tab === t[0] ? "on" : ""}">${ic(t[1], 20)}${t[2]}</button>`).join("");
@@ -420,7 +420,7 @@ async function speedTest() {
   }
   done = true; draw(); console.info("speed test connections:", nc);
   const bu = mx("u"), bd = mx("d"); if (bu >= 0) SP.u = SPM[bu][1]; if (bd >= 0) SP.d = SPM[bd][1]; localStorage.setItem("sp2", JSON.stringify(SP));
-  msg(bu >= 0 && bd >= 0 ? (bu === bd ? `Using ${SPM[bu][0]} for uploads and downloads` : `Using ${SPM[bu][0]} for uploads and ${SPM[bd][0]} for downloads`) : bu >= 0 ? `Using ${SPM[bu][0]} for uploads. Keep a file over 12 MB in your drive to test downloads.` : "Test failed. Check your connection and try again.");
+  const le = lastErr ? "  [last error: " + String(lastErr).slice(0, 120) + "]" : ""; const msg1 = (t) => msg(t + le); msg1(bu >= 0 && bd >= 0 ? (bu === bd ? `Using ${SPM[bu][0]} for uploads and downloads` : `Using ${SPM[bu][0]} for uploads and ${SPM[bd][0]} for downloads`) : bu >= 0 ? `Using ${SPM[bu][0]} for uploads. Keep a file over 12 MB in your drive to test downloads.` : "Test failed. Check your connection and try again.");
 }
 
 /* ---------- viewer ---------- */
@@ -430,9 +430,15 @@ function viewer(id) {
   const draw = async () => {
     const f = l[i];
     el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im"><span class="spn"></span></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
-    if (!iC.get(f.id)) getThumb(f).then((tu) => { const im = $("im"); if (tu && im && el.isConnected && l[i] === f && !iC.get(f.id)) im.innerHTML = `<img src="${tu}"><span class="spn" style="position:absolute;bottom:16px;right:16px"></span>`; }).catch(() => {});
-    try { let u = iC.get(f.id); if (!u && f.size < 30e6) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" })); iC.set(f.id, u); }
-      const im = $("im"); if (im && el.isConnected && l[i] === f) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {}
+    const ok = () => { const im = $("im"); return im && el.isConnected && l[i] === f ? im : null; };
+    const showFull = async () => { try { let u = iC.get(f.id); if (!u && f.size < 30e6) { u = URL.createObjectURL(new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" })); iC.set(f.id, u); }
+      const im = ok(); if (im) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {} };
+    if (iC.get(f.id)) { showFull(); return; }
+    const big = f.size > 1.5e6, btn = `<button class="bt p" id="vfull" style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);padding:8px 16px;font-size:13px;white-space:nowrap">Load full quality · ${fmt(f.size)}</button>`;
+    if (!big) { showFull(); }
+    getThumb(f).then((tu) => { const im = ok(); if (!im || iC.get(f.id)) return;
+      if (tu) im.innerHTML = `<img src="${tu}">` + (big ? btn : `<span class="spn" style="position:absolute;bottom:16px;right:16px"></span>`); else if (big) im.innerHTML = btn;
+      const bt = im.querySelector("#vfull"); if (bt) bt.onclick = () => { bt.remove(); const m = ok(); if (m && !m.querySelector("img")) m.innerHTML = '<span class="spn"></span>'; else if (m) m.insertAdjacentHTML("beforeend", '<span class="spn" style="position:absolute;bottom:16px;right:16px"></span>'); showFull(); }; }).catch(() => { const im = ok(); if (im && big && !iC.get(f.id)) { im.innerHTML = btn; im.querySelector("#vfull").onclick = () => { im.innerHTML = '<span class="spn"></span>'; showFull(); }; } });
   };
   el.ontouchstart = (e) => { x0 = e.touches[0].clientX; }; el.ontouchend = (e) => { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 70) { i = Math.max(0, Math.min(l.length - 1, i + (dx < 0 ? 1 : -1))); draw(); } };
   draw();
