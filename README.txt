@@ -4,6 +4,13 @@ Online setup (no local install):
 2) Cloudflare Pages: build command "npm run build", output folder "dist"
 3) Pages environment variables: VITE_API_ID and VITE_API_HASH
 
+Speed notes (v6):
+- Extra connections and the connections to a file's own DC now use Telegram's media hosts ("-1", e.g. vesta-1.web.telegram.org), the same ones Telegram Web uses for file transfers. If a media host is unreachable the app falls back to the normal host automatically.
+
+Speed notes (v5):
+- FIX: uploads pick a connection per part from all live connections, so extra connections that finish connecting later still join a running upload (before, an upload started right after page load stayed on ONE connection, ~0.2 MB/s).
+- Extra connections start right after login check, a slow part (30 s) is retried on another connection and a dead connection is dropped.
+
 Speed notes (v4):
 - FIX: download no longer waits for the whole file list to reload (it fetches just that one message). This was the long delay before a download started.
 - Downloads start on the first ready connection; the other connections join while it runs (no waiting for all of them).

@@ -60,9 +60,12 @@ class PSession extends StringSession {
   getAuthKey(dc) { return dc && dc !== this.dcId ? dckGet(dc) : super.getAuthKey(dc); }
   setAuthKey(k, dc) { if (dc && dc !== this.dcId) return dckSet(dc, k); return super.setAuthKey(k, dc); }
 }
+/* Telegram Web uses separate "-1" media hosts (e.g. vesta-1.web.telegram.org) for file transfers; the plain hosts are for chat traffic and are much slower for files */
+const DCH = ["pluto", "venus", "aurora", "vesta", "flora"];
+const patchDC = (cl) => { const g = cl.getDC.bind(cl); cl.getDC = (dcId, dl, web) => g(dcId, cl._noMedia ? false : dl !== undefined, web); }; /* exported senders (called with a boolean) use media hosts; login/migration (called without) keep the normal host */
 let connP = Promise.resolve(); /* resolves when the main connection is up; requests wait for it, so the page can open before Telegram is connected */
 const client = new TelegramClient(new PSession(localStorage.getItem("session") || ""), API_ID, API_HASH, { connectionRetries: 5 });
-client.setLogLevel("error");
+client.setLogLevel("error"); patchDC(client);
 { const inv = client.invoke.bind(client); client.invoke = async (...a) => { await connP; return inv(...a); }; }
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
@@ -71,7 +74,11 @@ const POOL_N = Math.min(8, Number(localStorage.getItem("pool") ?? 5)); /* extra 
 let poolPs_ = null; const poolLive = [];
 function poolPs() { /* one promise per extra connection; each resolves as soon as ITS connection is up (never waits for the slowest) */
   if (!poolPs_) { const ss = client.session.save(); poolPs_ = Array.from({ length: POOL_N }, async () => {
-    try { const c = new PSession(ss); const cl = new TelegramClient(c, API_ID, API_HASH, { connectionRetries: 2 }); cl.setLogLevel("error"); await withT(cl.connect(), 15000, "extra connection"); poolLive.push(cl); return cl; }
+    try { let cl = null;
+      for (const media of [true, false]) { const c = new PSession(ss), x = new TelegramClient(c, API_ID, API_HASH, { connectionRetries: 2 }); x.setLogLevel("error"); patchDC(x); x._noMedia = !media;
+        if (media && DCH[c.dcId - 1]) c.setDC(c.dcId, DCH[c.dcId - 1] + "-1.web.telegram.org", 443);
+        try { await withT(x.connect(), 10000, "extra connection"); cl = x; break; } catch (e) { console.warn(media ? "media host failed, trying normal host" : "extra connection failed", e); x.disconnect().catch(() => {}); } }
+      if (!cl) return null; poolLive.push(cl); return cl; }
     catch (e) { console.warn("extra connection failed", e); return null; } }); }
   return poolPs_;
 }
@@ -83,7 +90,9 @@ const laneMap = new Map(), laneP = new Map(); /* per file-DC: ready connections 
 function warmLanes(dc) {
   if (laneP.has(dc)) return laneP.get(dc);
   const lanes = []; laneMap.set(dc, lanes);
-  const mk = async (c) => { const dd = dcArg(c, dc); if (dd) { try { await withT(c.getSender(dd), 20000, "DC " + dd + " connection"); } catch (e) { dckSet(dd, undefined); throw e; } } lanes.push({ c, dd }); };
+  const mk = async (c) => { const dd = dcArg(c, dc);
+    if (dd) for (let t = 0; t < 2; t++) { try { await withT(c.getSender(dd), 15000, "DC " + dd + " connection"); break; } catch (e) { if (t) { dckSet(dd, undefined); throw e; } console.warn("DC media host failed, retrying on normal host", e); c._noMedia = true; try { c._exportedSenderPromises.delete(dd); } catch (_) {} } }
+    lanes.push({ c, dd }); };
   const p = (async () => {
     await connP;
     try { await mk(client); } catch (e) { console.warn("main lane failed", e); }
@@ -261,11 +270,11 @@ function enqueueV(items) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st 
 async function fastUp(it) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
-  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0; const cs = await conns();
-  const w = async (k) => { let c = cs[k % cs.length]; for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
+  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0; await connP; getPool().catch(() => {}); const live = () => [client, ...poolLive]; /* connections are picked per part, so extra ones that come up later join an upload already running */
+  const w = async (k) => { for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
     const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
     const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
-    let ok = false; for (let a = 0; a < 4 && !ok; a++) { try { ok = await withT((a === 0 ? c : client).invoke(req), a === 0 ? 60000 : 90000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); c = client; if (a === 3) throw e; } }
+    let ok = false; for (let a = 0; a < 4 && !ok; a++) { const L = live(), c = a === 3 ? client : L[(i + k + a) % L.length]; try { ok = await withT(c.invoke(req), a === 0 ? 30000 : 90000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); if (c !== client) { const j = poolLive.indexOf(c); if (j >= 0) poolLive.splice(j, 1); } if (a === 3) throw e; } }
     if (!ok) throw new Error("part failed");
     sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
   await Promise.all(Array.from({ length: Math.min(SP.u, n) }, (_, k) => w(k)));
@@ -666,6 +675,7 @@ $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; }
   await connP;
   bootStep("Checking your account", 35);
   if (!(await client.checkAuthorization())) await login();
+  getPool().catch(() => {});
   bootStep("Opening your drive", 55);
   try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { id: String(m.id), n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
   try { localStorage.setItem("meC", JSON.stringify(me)); } catch (e) {} getPool().catch(() => {}); bootStep("Fetching your files", 75); loadCache(); ["v", "nav"].forEach((i) => $(i).classList.remove("hide")); render(); bootDone();
