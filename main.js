@@ -101,7 +101,7 @@ async function fastGet(f, onP, write) {
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), CH = 512 * 1024, n = Math.ceil(size / CH), cs = await conns(), chunks = write ? null : new Array(n); let next = 0, got = 0;
   const w = async (k) => { let c = cs[k % cs.length]; for (;;) { const i = next++; if (i >= n) return;
-    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 25000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 45000, "download part"); }
+    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 60000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 90000, "download part"); }
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
@@ -146,7 +146,7 @@ async function fastUp(it) {
   const w = async (k) => { let c = cs[k % cs.length]; for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
     const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
     const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
-    let ok = false; for (let a = 0; a < 4 && !ok; a++) { try { ok = await withT((a === 0 ? c : client).invoke(req), a === 0 ? 25000 : 45000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); c = client; if (a === 3) throw e; } }
+    let ok = false; for (let a = 0; a < 4 && !ok; a++) { try { ok = await withT((a === 0 ? c : client).invoke(req), a === 0 ? 60000 : 90000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); c = client; if (a === 3) throw e; } }
     if (!ok) throw new Error("part failed");
     sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
   await Promise.all(Array.from({ length: Math.min(SP.u, n) }, (_, k) => w(k)));
