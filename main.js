@@ -101,11 +101,11 @@ async function fastGet(f, onP, write) {
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), CH = 128 * 1024, n = Math.ceil(size / CH), cs = await conns(), chunks = write ? null : new Array(n); let next = 0, got = 0;
   const w = async (k) => { let c = cs[k % cs.length]; for (;;) { const i = next++; if (i >= n) return;
-    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 20000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 40000, "download part"); }
+    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 45000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 60000, "download part"); }
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(SP.d, n) }, (_, k) => w(k)));
+  await Promise.all(Array.from({ length: Math.min(SP.d, 8, n) }, (_, k) => w(k)));
   return chunks;
 }
 async function getFile(f, write) {
@@ -114,7 +114,7 @@ async function getFile(f, write) {
   const onP = (a, t) => { const now = Date.now(); if (now - lastD < 200 && a < t) return; lastD = now; const s = (now - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
   let out;
   try { out = await fastGet(f, onP, write); }
-  catch (e) { const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP, workers: 4 }); if (write) { await write(0, b); out = null; } else out = [b]; }
+  catch (e) { const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP }); if (write) { await write(0, b); out = null; } else out = [b]; }
   status(); return out;
 }
 async function fileBuf(f) {
