@@ -47,7 +47,8 @@ const client = new TelegramClient(new StringSession(localStorage.getItem("sessio
 client.setLogLevel("error");
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
-const POOL_N = 5; /* extra connections; set to 0 to use only the main connection */
+const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
+const POOL_N = Math.min(8, Number(localStorage.getItem("pool") ?? 3)); /* extra connections; open the site with ?pool=0 to use only the main connection */
 let poolP = null;
 function getPool() {
   if (!poolP) poolP = (async () => {
@@ -60,6 +61,8 @@ function getPool() {
   return poolP;
 }
 const conns = async () => [client, ...(await getPool())];
+const withT = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => rj(new Error((what || "request") + " timed out")), ms); })]).finally(() => clearTimeout(t)); };
+const errText = (e) => String((e && (e.errorMessage || e.message)) || e).slice(0, 70);
 
 /* ---------- login ---------- */
 const lgo = (t, s) => `<div class="lg1">${ic("cloud", 32)}</div><div style="text-align:center"><div class="t18" style="font-size:22px">${t}</div><small style="font-size:13px">${s}</small></div>`;
@@ -97,8 +100,8 @@ async function fastGet(f, onP, write) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), CH = 512 * 1024, n = Math.ceil(size / CH), cs = await conns(), chunks = write ? null : new Array(n); let next = 0, got = 0;
-  const w = async (k) => { const c = cs[k % cs.length]; for (;;) { const i = next++; if (i >= n) return;
-    let r; try { r = await c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); } catch (e) { if (c === client) throw e; r = await client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })); }
+  const w = async (k) => { let c = cs[k % cs.length]; for (;;) { const i = next++; if (i >= n) return;
+    let r; try { r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 25000, "download part"); } catch (e) { if (c === client) throw e; console.warn("part", i, e); c = client; r = await withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH })), 45000, "download part"); }
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
@@ -140,25 +143,25 @@ async function fastUp(it) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
   const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0; const cs = await conns();
-  const w = async (k) => { const c = cs[k % cs.length]; for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
+  const w = async (k) => { let c = cs[k % cs.length]; for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
     const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
     const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
-    let ok = false; for (let a = 0; a < 3 && !ok; a++) { try { ok = await (a === 0 ? c : client).invoke(req); } catch (e) { if (a === 2) throw e; } }
+    let ok = false; for (let a = 0; a < 4 && !ok; a++) { try { ok = await withT((a === 0 ? c : client).invoke(req), a === 0 ? 25000 : 45000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); c = client; if (a === 3) throw e; } }
     if (!ok) throw new Error("part failed");
     sent += bytes.length; it.p = sent / size; const s = (Date.now() - t0) / 1000; it.sp = s > 1 ? (sent / 1048576 / s).toFixed(1) + " MB/s" : ""; const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
   await Promise.all(Array.from({ length: Math.min(SP.u, n) }, (_, k) => w(k)));
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
   const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
-  const r = await client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []), randomId: rnd() }));
+  const r = await withT(client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []), randomId: rnd() })), 60000, "finishing upload");
   const um = r.updates && r.updates.find((u) => u.message && u.message.id); return r.id || (um && um.message.id);
 }
 async function runU() {
   if (uBusy) return; uBusy = true;
   for (const it of UQ) { if (it.st !== "wait") continue; it.st = "up"; drawU();
     try { let mid;
-      try { mid = await fastUp(it); } catch (e) { if (it.cx) throw e; console.warn("fast upload failed", e); it.sp = "";
+      try { mid = await fastUp(it); } catch (e) { if (it.cx) throw e; console.warn("fast upload failed", e); it.sp = ""; status("Fast upload failed (" + errText(e) + "). Trying normal upload..."); if (it.file.size > 150e6) throw e;
         const m = await client.sendFile("me", { file: new CustomFile(it.file.name, it.file.size, "", Buffer.from(await it.file.arrayBuffer())), caption: cap(it.fo, []), forceDocument: true, workers: 4, progressCallback: (p) => { it.p = p; drawU(); } }); mid = m.id; }
-      if (it.cx) { if (mid) await client.deleteMessages("me", [mid], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = it.cx ? "cx" : "err"; }
+      if (it.cx) { if (mid) await client.deleteMessages("me", [mid], { revoke: true }); it.st = "cx"; } else it.st = "ok"; } catch (e) { it.st = it.cx ? "cx" : "err"; if (!it.cx) { console.error("upload failed", e); status("Upload failed: " + errText(e)); } }
     drawU(); }
   uBusy = false; await load();
   if (!UQ.some((i) => i.st === "err")) { clearTimeout(uT); uT = setTimeout(() => { if (!uBusy) { uOpen = false; UQ = []; drawU(); } }, 2200); }
