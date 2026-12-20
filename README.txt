@@ -47,3 +47,5 @@ Speed notes (v18, workers):
 - If a worker can't connect or a part fails, that part automatically uses the old path, so nothing breaks.
 
 Diagnose (v19): Profile > Diagnose runs a short test and prints where the time goes (workers, plain internet speed, phone JS decrypt speed, Telegram part speed on the main thread vs workers). Screenshot the result.
+
+v20: file transfers avoid the main connection (it uses Telegram's slow "chat" host) and use the extra media-host connections (default 4). Workers are off by default (?wk=N turns them on). Diagnose now also shows chat-host / media-host connect times and tests each extra connection.

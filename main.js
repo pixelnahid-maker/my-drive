@@ -72,7 +72,7 @@ client.setLogLevel("error"); patchDC(client);
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
 const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
-const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 2)); /* extra connections; open the site with ?pool=0 to use only the main connection */
+const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 4)); /* extra connections; open the site with ?pool=0 to use only the main connection */
 let poolPs_ = null; const poolLive = [];
 function poolPs() { /* one promise per extra connection; each resolves as soon as ITS connection is up (never waits for the slowest) */
   if (!poolPs_) { const ss = client.session.save(); poolPs_ = Array.from({ length: POOL_N }, async () => {
@@ -111,7 +111,7 @@ const wkErr = (t) => { if (!WK.errs.includes(t)) WK.errs.push(t); if (WK.errs.le
 const wkOK = () => WK.list.some((o) => o.ready && !o.dead);
 function wkStart() {
   const q = new URLSearchParams(location.search).get("wk"); if (q !== null && /^\d+$/.test(q)) localStorage.setItem("wkn", q);
-  const want = Number(localStorage.getItem("wkn") ?? Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
+  const want = Number(localStorage.getItem("wkn") ?? 0);
   if (WK.started || !want || typeof Worker === "undefined") return; WK.started = true;
   const ss = client.session.save();
   for (let k = 0; k < Math.min(want, 8); k++) {
@@ -217,10 +217,11 @@ async function fastGet(f, onP, write, dli, ctl) {
   const t0 = Date.now(); while (!lanes.length && !wdone && Date.now() - t0 < 25000) await sleep(40); /* start as soon as the FIRST connection is ready; the others join while downloading */
   if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
   const main = () => lanes.find((l) => l.c === client) || lanes[0];
+  { const t1 = Date.now(); while (!lanes.some((l) => l.c !== client) && !wdone && Date.now() - t1 < 12000) await sleep(40); } /* wait (max 12 s) for a media-host connection; the main connection is slow for files */
   const w = async () => { for (;;) { await dGate(dli); if (ctl && ctl.cx) throw new Error("cancelled"); const i = next++; if (i >= n) return;
-    const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const l = lanes[i % lanes.length]; let r = await WKget(d, fdc, i * CH, CH);
+    const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const LL = lanes.filter((x) => x.c !== client), L2 = LL.length ? LL : lanes, l = L2[i % L2.length]; let r = await WKget(d, fdc, i * CH, CH);
     try { if (!r) r = await withT(l.c.invoke(req(), l.dd), 45000, "download part"); }
-    catch (e) { const alt = l === main() ? lanes.find((x) => x !== l) : main(); if (!alt) throw e; console.warn("part", i, e); r = await withT(alt.c.invoke(req(), alt.dd), 60000, "download part"); }
+    catch (e) { const alt = lanes.find((x) => x !== l && x.c !== client) || lanes.find((x) => x !== l); if (!alt) throw e; console.warn("part", i, e); r = await withT(alt.c.invoke(req(), alt.dd), 60000, "download part"); }
     if ((dli && dli.cx) || (ctl && ctl.cx)) throw new Error("cancelled");
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
@@ -361,7 +362,7 @@ function enqueueV(items) { clearTimeout(uT); if (!uBusy && !UQ.some((i) => i.st 
 async function fastUp(it) {
   const file = it.file, size = file.size, PS = 512 * 1024, n = Math.max(1, Math.ceil(size / PS)), big = size > 10 * 1024 * 1024, t0 = Date.now();
   if (n > 4000) throw new Error("toobig");
-  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0, wT = Date.now(), wB = 0, wS = 0; await connP; getPool().catch(() => {}); const live = () => [client, ...poolLive]; /* connections are picked per part, so extra ones that come up later join an upload already running */
+  const rnd = () => bigInt.randBetween("-9223372036854775808", "9223372036854775807"), id = rnd(); let next = 0, sent = 0, lastD = 0, wT = Date.now(), wB = 0, wS = 0; await connP; getPool().catch(() => {}); const live = () => (poolLive.length ? poolLive : [client]); /* connections are picked per part, so extra ones that come up later join an upload already running */
   const w = async (k) => { for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
     const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
     const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
@@ -595,6 +596,9 @@ async function runDiag() {
     log(`workers: ${ready} ready of ${WK.list.length} started, cpu cores: ${navigator.hardwareConcurrency || "?"}`);
     log(`settings: pool=${POOL_N} parallel=${JSON.stringify(SP)} dc=${client.session.dcId}`);
     if (WK.errs.length) log("worker errors: " + WK.errs.join(" | "));
+    const wsOpen = (host) => new Promise((rs) => { const t = performance.now(); let ws; try { ws = new WebSocket(`wss://${host}.web.telegram.org:443/apiws`, "binary"); } catch (e) { return rs("error"); } const to = setTimeout(() => { try { ws.close(); } catch (_) {} rs("no answer in 8 s"); }, 8000); ws.onopen = () => { clearTimeout(to); const dd = Math.round(performance.now() - t); try { ws.close(); } catch (_) {} rs("open in " + dd + " ms"); }; ws.onerror = () => { clearTimeout(to); rs("error"); }; });
+    { const h = DCH[client.session.dcId - 1]; if (h) { log("chat host  " + h + ": " + (await wsOpen(h))); log("media host " + h + "-1: " + (await wsOpen(h + "-1"))); } }
+    log("extra connections up: " + poolLive.length + " (" + poolLive.map((c) => (c._noMedia ? "normal" : "media")).join(", ") + ")");
     await stage("1 plain internet in this page", async () => { const c = new AbortController(), tm = setTimeout(() => c.abort(), 20000), t = performance.now(); const r = await fetch("https://speed.cloudflare.com/__down?bytes=15000000", { cache: "no-store", signal: c.signal }); const b = await r.arrayBuffer(); clearTimeout(tm); return mbs(b.byteLength, t); });
     await stage("2 phone JS decrypt speed", async () => { const IGE = IGEM.IGE; if (!IGE) throw new Error("not available"); const n = 2 * 1048576, d = new Uint8Array(n), k = new Uint8Array(32), v = new Uint8Array(32); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(d.subarray(i, i + 65536)); crypto.getRandomValues(k); crypto.getRandomValues(v); const ige = new IGE(Buffer.from(k), Buffer.from(v)), t = performance.now(); ige.decryptIge(Buffer.from(d)); return mbs(n, t); });
     const f = files.find((x) => x.msg && x.size >= 3e6 && x.msg.media && x.msg.media.document && x.msg.media.document.dcId === client.session.dcId);
@@ -607,9 +611,8 @@ async function runDiag() {
       await stage("3 main thread, 1 part at a time (128KB)", async () => { const lat = [], t = performance.now(); for (let i = 0; i < 6; i++) { const a = performance.now(); await mget(i, K); lat.push(Math.round(performance.now() - a)); } return mbs(6 * K, t) + "  per-part ms: " + lat.join(" "); });
       await stage("4 main thread, 8 parts at once (128KB)", async () => { const t = performance.now(); await par(16, 8, (i) => mget(i, K)); return mbs(16 * K, t); });
       await stage("5 main thread, 4 parts at once (512KB)", async () => { const t = performance.now(); await par(8, 4, (i) => mget(i, M)); return mbs(8 * M, t); });
-      await stage("6 worker, 1 part at a time (128KB)", async () => { const lat = [], t = performance.now(); for (let i = 0; i < 6; i++) { const a = performance.now(); await wget(i, K); lat.push(Math.round(performance.now() - a)); } return mbs(6 * K, t) + "  per-part ms: " + lat.join(" "); });
-      await stage("7 workers, 8 parts at once (128KB)", async () => { const t = performance.now(); await par(16, 8, (i) => wget(i, K)); return mbs(16 * K, t); });
-      await stage("8 workers, 4 parts at once (512KB)", async () => { const t = performance.now(); await par(8, 4, (i) => wget(i, M)); return mbs(8 * M, t); });
+      for (let pi = 0; pi < Math.min(poolLive.length, 3); pi++) { const pc = poolLive[pi]; await stage(`3b extra connection ${pi + 1} (${pc._noMedia ? "normal" : "media"} host), 1 part at a time (128KB)`, async () => { const lat = [], t = performance.now(); for (let i = 0; i < 6; i++) { const a = performance.now(); await withT(pc.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * K), limit: K })), 30000, "part"); lat.push(Math.round(performance.now() - a)); } return mbs(6 * K, t) + "  per-part ms: " + lat.join(" "); }); }
+      await stage("5b all extra connections together, 8 parts at once (128KB)", async () => { if (!poolLive.length) throw new Error("none connected"); const t = performance.now(); await par(16, 8, (i) => withT(poolLive[i % poolLive.length].invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * K), limit: K })), 30000, "part")); return mbs(16 * K, t); });
     }
   } finally { clearInterval(lagT); log("DONE"); }
 }
