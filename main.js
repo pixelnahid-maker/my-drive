@@ -72,7 +72,7 @@ client.setLogLevel("error"); patchDC(client);
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
 const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
-const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 4)); /* extra connections; open the site with ?pool=0 to use only the main connection */
+const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 6)); /* extra connections; open the site with ?pool=0 to use only the main connection */
 let poolPs_ = null; const poolLive = [];
 function poolPs() { /* one promise per extra connection; each resolves as soon as ITS connection is up (never waits for the slowest) */
   if (!poolPs_) { const ss = client.session.save(); poolPs_ = Array.from({ length: POOL_N }, async () => {
@@ -212,7 +212,7 @@ async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.i
 async function fastGet(f, onP, write, dli, ctl) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
-  const size = Number(d.size), fdc = d.dcId, CH = 128 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
+  const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
   const wp = warmLanes(fdc), lanes = laneMap.get(fdc); let wdone = false; wp.finally(() => { wdone = true; });
   const t0 = Date.now(); while (!lanes.length && !wdone && Date.now() - t0 < 25000) await sleep(40); /* start as soon as the FIRST connection is ready; the others join while downloading */
   if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
@@ -612,6 +612,20 @@ async function runDiag() {
       await stage("4 main thread, 8 parts at once (128KB)", async () => { const t = performance.now(); await par(16, 8, (i) => mget(i, K)); return mbs(16 * K, t); });
       await stage("5 main thread, 4 parts at once (512KB)", async () => { const t = performance.now(); await par(8, 4, (i) => mget(i, M)); return mbs(8 * M, t); });
       for (let pi = 0; pi < Math.min(poolLive.length, 3); pi++) { const pc = poolLive[pi]; await stage(`3b extra connection ${pi + 1} (${pc._noMedia ? "normal" : "media"} host), 1 part at a time (128KB)`, async () => { const lat = [], t = performance.now(); for (let i = 0; i < 6; i++) { const a = performance.now(); await withT(pc.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * K), limit: K })), 30000, "part"); lat.push(Math.round(performance.now() - a)); } return mbs(6 * K, t) + "  per-part ms: " + lat.join(" "); }); }
+
+      if (poolLive.length) {
+        const maxOff = (lim) => Math.floor(Number(d.size) / lim) * lim;
+        const rate = async (cs, per, lim, ms, tag) => { let k = 0, bytes = 0, stop = false, err = ""; const mo = maxOff(lim), t = performance.now();
+          const wk = async (c) => { while (!stop) { const i = k++; try { const r = await withT(c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(((tag * 24 + i) * lim) % mo), limit: lim })), 20000, "part"); if (!stop) bytes += r.bytes ? r.bytes.length : 0; } catch (e) { err = errText(e); await sleep(300); } } };
+          const ps = []; cs.forEach((c) => { for (let j = 0; j < per; j++) ps.push(wk(c)); }); await sleep(ms); stop = true;
+          return (bytes / 1048576 / ((performance.now() - t) / 1000)).toFixed(2) + " MB/s" + (err ? "  last error: " + err : ""); };
+        const P = poolLive.slice(0, 8);
+        await stage("S1 1 connection, 1 part at once (512KB), 6 s", () => rate(P.slice(0, 1), 1, M, 6000, 1));
+        await stage("S2 1 connection, 4 parts at once (512KB), 6 s", () => rate(P.slice(0, 1), 4, M, 6000, 2));
+        await stage(`S3 ${P.length} connections x 2 parts (512KB), 6 s`, () => rate(P, 2, M, 6000, 3));
+        await stage(`S4 ${P.length} connections x 4 parts (512KB), 6 s`, () => rate(P, 4, M, 6000, 4));
+        await stage(`S5 ${P.length} connections x 2 parts (1MB), 6 s`, () => rate(P, 2, 1048576, 6000, 5));
+      }
       await stage("5b all extra connections together, 8 parts at once (128KB)", async () => { if (!poolLive.length) throw new Error("none connected"); const t = performance.now(); await par(16, 8, (i) => withT(poolLive[i % poolLive.length].invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * K), limit: K })), 30000, "part")); return mbs(16 * K, t); });
     }
   } finally { clearInterval(lagT); log("DONE"); }

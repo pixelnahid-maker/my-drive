@@ -49,3 +49,5 @@ Speed notes (v18, workers):
 Diagnose (v19): Profile > Diagnose runs a short test and prints where the time goes (workers, plain internet speed, phone JS decrypt speed, Telegram part speed on the main thread vs workers). Screenshot the result.
 
 v20: file transfers avoid the main connection (it uses Telegram's slow "chat" host) and use the extra media-host connections (default 4). Workers are off by default (?wk=N turns them on). Diagnose now also shows chat-host / media-host connect times and tests each extra connection.
+
+v21: downloads use 512KB parts again (measured: 4x512KB on one connection was 2x faster than 8x128KB), 6 extra connections by default. Diagnose has new S1-S5 scaling tests (1 vs many connections, 512KB vs 1MB parts).
