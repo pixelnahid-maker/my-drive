@@ -45,3 +45,5 @@ Speed notes (v18, workers):
 - Transfers now run in several Web Worker threads (each with its own Telegram connection), like Telegram Web. Everything the page thread did for encryption now runs on other CPU cores.
 - ?wk=N sets the number of workers (default 2-4, ?wk=0 turns workers off and uses the old single-thread path). The choice is remembered.
 - If a worker can't connect or a part fails, that part automatically uses the old path, so nothing breaks.
+
+Diagnose (v19): Profile > Diagnose runs a short test and prints where the time goes (workers, plain internet speed, phone JS decrypt speed, Telegram part speed on the main thread vs workers). Screenshot the result.

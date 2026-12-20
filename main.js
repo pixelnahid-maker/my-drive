@@ -2,6 +2,7 @@ import { TelegramClient, Api } from "telegram";
 import { StringSession } from "telegram/sessions";
 import { AuthKey } from "telegram/crypto/AuthKey";
 import { NewMessage } from "telegram/events";
+import * as IGEM from "telegram/crypto/IGE";
 import { CustomFile } from "telegram/client/uploads";
 import { Buffer } from "buffer";
 import bigInt from "big-integer";
@@ -105,7 +106,8 @@ const withT = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, 
 const errText = (e) => String((e && (e.errorMessage || e.message)) || e).slice(0, 70);
 
 /* ---------- worker pool: Telegram connections that run in their own threads (this is where the speed comes from) ---------- */
-const WK = { list: [], started: false };
+const WK = { list: [], started: false, errs: [] };
+const wkErr = (t) => { if (!WK.errs.includes(t)) WK.errs.push(t); if (WK.errs.length > 5) WK.errs.shift(); };
 const wkOK = () => WK.list.some((o) => o.ready && !o.dead);
 function wkStart() {
   const q = new URLSearchParams(location.search).get("wk"); if (q !== null && /^\d+$/.test(q)) localStorage.setItem("wkn", q);
@@ -118,18 +120,18 @@ function wkStart() {
       const killAll = (why) => { o.dead = true; for (const [, pr] of o.pend) pr.rj(new Error(why)); o.pend.clear(); o.load = 0; };
       w.onmessage = (ev) => { const m = ev.data;
         if (m.t === "ready") { o.ready = true; console.info("worker connection ready"); return; }
-        if (m.t === "fail") { console.warn("worker failed to connect:", m.err); killAll("worker connect failed"); return; }
+        if (m.t === "fail") { console.warn("worker failed to connect:", m.err); wkErr("connect: " + m.err); killAll("worker connect failed"); return; }
         const pr = o.pend.get(m.id); if (!pr) return; o.pend.delete(m.id); o.load = Math.max(0, o.load - 1);
         if (m.err) pr.rj(new Error(m.err)); else pr.rs(m.buf || m.ok); };
-      w.onerror = (e) => { console.warn("worker error", e && e.message); killAll("worker crashed"); };
+      w.onerror = (e) => { console.warn("worker error", e && e.message); wkErr("crash: " + ((e && e.message) || "worker script failed to load")); killAll("worker crashed"); };
       w.postMessage({ t: "init", session: ss, apiId: API_ID, apiHash: API_HASH });
       WK.list.push(o);
-    } catch (e) { console.warn("worker start failed", e); }
+    } catch (e) { console.warn("worker start failed", e); wkErr("start: " + errText(e)); }
   }
 }
 const wkPick = () => { let b = null; for (const o of WK.list) if (o.ready && !o.dead && (!b || o.load < b.load)) b = o; return b; };
 const wkCall = (o, m) => new Promise((rs, rj) => { const id = ++o.seq; m.id = id; o.pend.set(id, { rs, rj }); o.load++; try { o.w.postMessage(m); } catch (e) { o.pend.delete(id); o.load = Math.max(0, o.load - 1); rj(e); } });
-const wkBad = (o, e) => { console.warn("worker part failed", e); if (++o.fail >= 4) o.dead = true; };
+const wkBad = (o, e) => { console.warn("worker part failed", e); wkErr("part: " + errText(e)); if (++o.fail >= 4) o.dead = true; };
 /* download one part through a worker; null = not available, caller uses the normal path */
 async function WKget(d, fdc, off, lim) {
   if (fdc !== client.session.dcId) return null; const o = wkPick(); if (!o) return null;
@@ -512,7 +514,7 @@ function audioV() {
 function profileV() {
   const tot = files.reduce((a, f) => a + f.size, 0), r = (i, t, s) => `<div class="pr">${ic(i, 22)}<div><b>${t}</b><small>${s}</small></div><span class="cv">${ic("chev", 18)}</span></div>`;
   return `<div class="row"><button class="bk" data-a="tab:home">${ic("back", 19)}</button><div class="t16">Profile</div></div><div class="pc"><div class="av2">${esc(me.i)}</div><div><b>${esc(me.n)}</b><small>${esc(me.p)}</small></div></div>
-  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("lock", "Private vault", "Encrypted with your own password").replace('<div class="pr">', '<div class="pr" data-a="vault">')}${ip ? r("down", "Install app", "Add My Drive to your Home screen").replace('<div class="pr">', '<div class="pr" data-a="inst">') : ""}${r("trash", "Trash", trash.length + " files").replace('<div class="pr">', '<div class="pr" data-a="trash">')}${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (colours)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
+  <div class="cd">${r("cloud", "Storage", `${fmt(tot)} used · ${files.length} files`)}<div class="pr">${ic("gauge", 22)}<div><b>Speed test</b><small>Find the fastest way for your network</small></div><button class="bt p" style="margin-left:auto;padding:6px 14px;font-size:13px" data-a="spd">Run</button></div>${r("info", "Diagnose", "Find where the time goes").replace('<div class="pr">', '<div class="pr" data-a="dg">')}${r("lock", "Private vault", "Encrypted with your own password").replace('<div class="pr">', '<div class="pr" data-a="vault">')}${ip ? r("down", "Install app", "Add My Drive to your Home screen").replace('<div class="pr">', '<div class="pr" data-a="inst">') : ""}${r("trash", "Trash", trash.length + " files").replace('<div class="pr">', '<div class="pr" data-a="trash">')}${r("lock", "Privacy", "Your files stay in your own Telegram account")}${r("info", "About My Drive", "Version 1.1 (colours)")}</div><button class="lo" data-a="lo">${ic("out", 22)}Log out</button>`;
 }
 let ip = null; addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); ip = e; if (tab === "profile") render(true); });
 if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch((e) => console.warn("sw failed", e)));
@@ -580,6 +582,38 @@ async function downRun(st, c, f) {
   const w = async (j) => { const l = ls[j % ls.length]; while (!st.stop) { const i = k++; if (i >= n) return; const r = await l.c.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * PP), limit: PP }), l.dd); if (!r.bytes) throw new Error("redirect"); st.b += r.bytes.length; } };
   await Promise.all(Array.from({ length: c }, (_, j) => w(j)));
 }
+/* ---------- Diagnose: shows where the time goes (screenshot it) ---------- */
+async function runDiag() {
+  const out = [], show = () => { const e = $("dgo"); if (e) e.textContent = out.join("\n"); }, log = (t) => { out.push(t); show(); };
+  modal(`<div class="row sp"><div><div class="t16">Diagnose</div><small>Wait until it says DONE, then screenshot</small></div><button class="ib" data-a="cm">${ic("x", 20)}</button></div><pre id="dgo" style="white-space:pre-wrap;word-break:break-word;font:12px/1.55 monospace;margin:10px 0 0"></pre>`);
+  let last = performance.now(), maxLag = 0; const lagT = setInterval(() => { const n = performance.now(); maxLag = Math.max(maxLag, n - last - 50); last = n; }, 50);
+  const mbs = (bytes, t0) => (bytes / 1048576 / ((performance.now() - t0) / 1000)).toFixed(2) + " MB/s";
+  const stage = async (name, fn) => { maxLag = 0; try { const r = await fn(); log(`${name}: ${r}  [page froze up to ${Math.round(maxLag)} ms]`); } catch (e) { log(`${name}: FAILED (${errText(e)})`); } };
+  const par = async (n, c, fn) => { let k = 0; await Promise.all(Array.from({ length: c }, async () => { for (;;) { const i = k++; if (i >= n) return; await fn(i); } })); };
+  try {
+    const ready = WK.list.filter((o) => o.ready && !o.dead).length;
+    log(`workers: ${ready} ready of ${WK.list.length} started, cpu cores: ${navigator.hardwareConcurrency || "?"}`);
+    log(`settings: pool=${POOL_N} parallel=${JSON.stringify(SP)} dc=${client.session.dcId}`);
+    if (WK.errs.length) log("worker errors: " + WK.errs.join(" | "));
+    await stage("1 plain internet in this page", async () => { const c = new AbortController(), tm = setTimeout(() => c.abort(), 20000), t = performance.now(); const r = await fetch("https://speed.cloudflare.com/__down?bytes=15000000", { cache: "no-store", signal: c.signal }); const b = await r.arrayBuffer(); clearTimeout(tm); return mbs(b.byteLength, t); });
+    await stage("2 phone JS decrypt speed", async () => { const IGE = IGEM.IGE; if (!IGE) throw new Error("not available"); const n = 2 * 1048576, d = new Uint8Array(n), k = new Uint8Array(32), v = new Uint8Array(32); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(d.subarray(i, i + 65536)); crypto.getRandomValues(k); crypto.getRandomValues(v); const ige = new IGE(Buffer.from(k), Buffer.from(v)), t = performance.now(); ige.decryptIge(Buffer.from(d)); return mbs(n, t); });
+    const f = files.find((x) => x.msg && x.size >= 3e6 && x.msg.media && x.msg.media.document && x.msg.media.document.dcId === client.session.dcId);
+    if (!f) { log("3+ need a file of 3 MB or more in the drive to test Telegram transfers"); }
+    else {
+      const d = f.msg.media.document, fdc = d.dcId, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
+      const mget = (i, lim) => withT(client.invoke(new Api.upload.GetFile({ location: loc, offset: bigInt(i * lim), limit: lim })), 30000, "part");
+      const wget = async (i, lim) => { const r = await WKget(d, fdc, i * lim, lim); if (!r) throw new Error("no worker"); };
+      const K = 128 * 1024, M = 512 * 1024;
+      await stage("3 main thread, 1 part at a time (128KB)", async () => { const lat = [], t = performance.now(); for (let i = 0; i < 6; i++) { const a = performance.now(); await mget(i, K); lat.push(Math.round(performance.now() - a)); } return mbs(6 * K, t) + "  per-part ms: " + lat.join(" "); });
+      await stage("4 main thread, 8 parts at once (128KB)", async () => { const t = performance.now(); await par(16, 8, (i) => mget(i, K)); return mbs(16 * K, t); });
+      await stage("5 main thread, 4 parts at once (512KB)", async () => { const t = performance.now(); await par(8, 4, (i) => mget(i, M)); return mbs(8 * M, t); });
+      await stage("6 worker, 1 part at a time (128KB)", async () => { const lat = [], t = performance.now(); for (let i = 0; i < 6; i++) { const a = performance.now(); await wget(i, K); lat.push(Math.round(performance.now() - a)); } return mbs(6 * K, t) + "  per-part ms: " + lat.join(" "); });
+      await stage("7 workers, 8 parts at once (128KB)", async () => { const t = performance.now(); await par(16, 8, (i) => wget(i, K)); return mbs(16 * K, t); });
+      await stage("8 workers, 4 parts at once (512KB)", async () => { const t = performance.now(); await par(8, 4, (i) => wget(i, M)); return mbs(8 * M, t); });
+    }
+  } finally { clearInterval(lagT); log("DONE"); }
+}
+
 async function speedTest() {
   const R = SPM.map(() => ({ u: "Waiting", d: "Waiting" })), dl = files.find((x) => x.msg && x.size >= 12 * 1048576); let done = false;
   const num = (v) => typeof v === "number", mx = (k) => { let b = -1; R.forEach((r, i) => { if (num(r[k]) && (b < 0 || r[k] > R[b][k])) b = i; }); return b; };
@@ -798,7 +832,7 @@ const act = {
   dxa: () => { DL.filter((i) => i.st === "dn" || i.st === "pz").forEach(dlCx); },
   drt: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it) download(it.f); },
   umin: () => { uMin = true; drawU(); }, uexp: () => { uMin = false; drawU(); },
-  spd: () => speedTest(),
+  spd: () => speedTest(), dg: () => runDiag(),
   vault: () => vaultView(), vx: () => vLock(), vrt: () => vaultView(), vun: () => vUnlock(), vcr: () => vCreate(), vad: () => { const i = $("vfi"); if (i) i.click(); },
   vo: (x) => vOpen(Number(x)), vcv: () => vCloseViewer(),
   vsv: () => { if (!curV) return; const a = document.createElement("a"); a.href = curV.u; a.download = curV.n; document.body.append(a); a.click(); a.remove(); },
