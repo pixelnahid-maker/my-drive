@@ -40,3 +40,8 @@ Speed notes (v2):
 - Transfers now use 1 main + 5 extra Telegram connections (POOL_N in main.js; set 0 to disable).
 - Open the Speed test in the app once after deploy; it saves the best setting (stored as "sp2").
 - Large downloads on desktop Chrome/Edge are written straight to disk (no RAM limit).
+
+Speed notes (v18, workers):
+- Transfers now run in several Web Worker threads (each with its own Telegram connection), like Telegram Web. Everything the page thread did for encryption now runs on other CPU cores.
+- ?wk=N sets the number of workers (default 2-4, ?wk=0 turns workers off and uses the old single-thread path). The choice is remembered.
+- If a worker can't connect or a part fails, that part automatically uses the old path, so nothing breaks.

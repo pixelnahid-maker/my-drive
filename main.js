@@ -43,7 +43,7 @@ const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean)
 const plNames = () => [...new Set([...exP, ...files.flatMap((f) => f.pls)])];
 const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voice/i.test(n) ? "mic" : "music";
 const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
-const SP = JSON.parse(localStorage.getItem("sp2") || '{"u":16,"d":16}');
+const SP = JSON.parse(localStorage.getItem("sp3") || '{"u":8,"d":8}');
 let loadP = Promise.resolve();
 let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%(.*)$/.exec(t || ""); el.classList.remove("ldp"); el.replaceChildren();
   if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%" + m[3]; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
@@ -71,7 +71,7 @@ client.setLogLevel("error"); patchDC(client);
 
 /* ---------- connection pool: extra MTProto connections (same account) for parallel transfers ---------- */
 const pq = new URLSearchParams(location.search).get("pool"); if (pq !== null && /^\d+$/.test(pq)) localStorage.setItem("pool", pq);
-const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 10)); /* extra connections; open the site with ?pool=0 to use only the main connection */
+const POOL_N = Math.min(16, Number(localStorage.getItem("pool") ?? 2)); /* extra connections; open the site with ?pool=0 to use only the main connection */
 let poolPs_ = null; const poolLive = [];
 function poolPs() { /* one promise per extra connection; each resolves as soon as ITS connection is up (never waits for the slowest) */
   if (!poolPs_) { const ss = client.session.save(); poolPs_ = Array.from({ length: POOL_N }, async () => {
@@ -103,6 +103,45 @@ function warmLanes(dc) {
 }
 const withT = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, rj) => { t = setTimeout(() => rj(new Error((what || "request") + " timed out")), ms); })]).finally(() => clearTimeout(t)); };
 const errText = (e) => String((e && (e.errorMessage || e.message)) || e).slice(0, 70);
+
+/* ---------- worker pool: Telegram connections that run in their own threads (this is where the speed comes from) ---------- */
+const WK = { list: [], started: false };
+const wkOK = () => WK.list.some((o) => o.ready && !o.dead);
+function wkStart() {
+  const q = new URLSearchParams(location.search).get("wk"); if (q !== null && /^\d+$/.test(q)) localStorage.setItem("wkn", q);
+  const want = Number(localStorage.getItem("wkn") ?? Math.max(2, Math.min(4, (navigator.hardwareConcurrency || 4) - 1)));
+  if (WK.started || !want || typeof Worker === "undefined") return; WK.started = true;
+  const ss = client.session.save();
+  for (let k = 0; k < Math.min(want, 8); k++) {
+    try {
+      const w = new Worker(new URL("./tgworker.js", import.meta.url), { type: "module" }), o = { w, ready: false, dead: false, seq: 0, load: 0, fail: 0, pend: new Map() };
+      const killAll = (why) => { o.dead = true; for (const [, pr] of o.pend) pr.rj(new Error(why)); o.pend.clear(); o.load = 0; };
+      w.onmessage = (ev) => { const m = ev.data;
+        if (m.t === "ready") { o.ready = true; console.info("worker connection ready"); return; }
+        if (m.t === "fail") { console.warn("worker failed to connect:", m.err); killAll("worker connect failed"); return; }
+        const pr = o.pend.get(m.id); if (!pr) return; o.pend.delete(m.id); o.load = Math.max(0, o.load - 1);
+        if (m.err) pr.rj(new Error(m.err)); else pr.rs(m.buf || m.ok); };
+      w.onerror = (e) => { console.warn("worker error", e && e.message); killAll("worker crashed"); };
+      w.postMessage({ t: "init", session: ss, apiId: API_ID, apiHash: API_HASH });
+      WK.list.push(o);
+    } catch (e) { console.warn("worker start failed", e); }
+  }
+}
+const wkPick = () => { let b = null; for (const o of WK.list) if (o.ready && !o.dead && (!b || o.load < b.load)) b = o; return b; };
+const wkCall = (o, m) => new Promise((rs, rj) => { const id = ++o.seq; m.id = id; o.pend.set(id, { rs, rj }); o.load++; try { o.w.postMessage(m); } catch (e) { o.pend.delete(id); o.load = Math.max(0, o.load - 1); rj(e); } });
+const wkBad = (o, e) => { console.warn("worker part failed", e); if (++o.fail >= 4) o.dead = true; };
+/* download one part through a worker; null = not available, caller uses the normal path */
+async function WKget(d, fdc, off, lim) {
+  if (fdc !== client.session.dcId) return null; const o = wkPick(); if (!o) return null;
+  try { const buf = await withT(wkCall(o, { t: "get", loc: { id: d.id.toString(), ah: d.accessHash.toString(), fr: new Uint8Array(d.fileReference) }, off, lim }), 45000, "download part"); o.fail = 0; return { bytes: new Uint8Array(buf) }; }
+  catch (e) { wkBad(o, e); return null; }
+}
+/* upload one part through a worker; false = not available / failed, caller uses the normal path */
+async function WKput(id, part, total, big, bytes) {
+  const o = wkPick(); if (!o) return false;
+  try { const ok = await withT(wkCall(o, { t: "put", fid: id.toString(), part, total, big, buf: new Uint8Array(bytes) }), 45000, "upload part"); o.fail = 0; return !!ok; }
+  catch (e) { wkBad(o, e); return false; }
+}
 
 /* ---------- login ---------- */
 const lgo = (t, s) => `<div class="lg1">${ic("cloud", 32)}</div><div style="text-align:center"><div class="t18" style="font-size:22px">${t}</div><small style="font-size:13px">${s}</small></div>`;
@@ -171,20 +210,20 @@ async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.i
 async function fastGet(f, onP, write, dli, ctl) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
-  const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
+  const size = Number(d.size), fdc = d.dcId, CH = 128 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
   const wp = warmLanes(fdc), lanes = laneMap.get(fdc); let wdone = false; wp.finally(() => { wdone = true; });
   const t0 = Date.now(); while (!lanes.length && !wdone && Date.now() - t0 < 25000) await sleep(40); /* start as soon as the FIRST connection is ready; the others join while downloading */
   if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
   const main = () => lanes.find((l) => l.c === client) || lanes[0];
   const w = async () => { for (;;) { await dGate(dli); if (ctl && ctl.cx) throw new Error("cancelled"); const i = next++; if (i >= n) return;
-    const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const l = lanes[i % lanes.length]; let r;
-    try { r = await withT(l.c.invoke(req(), l.dd), 45000, "download part"); }
+    const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const l = lanes[i % lanes.length]; let r = await WKget(d, fdc, i * CH, CH);
+    try { if (!r) r = await withT(l.c.invoke(req(), l.dd), 45000, "download part"); }
     catch (e) { const alt = l === main() ? lanes.find((x) => x !== l) : main(); if (!alt) throw e; console.warn("part", i, e); r = await withT(alt.c.invoke(req(), alt.dd), 60000, "download part"); }
     if ((dli && dli.cx) || (ctl && ctl.cx)) throw new Error("cancelled");
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
-  await Promise.all(Array.from({ length: Math.min(SP.d, 32, n) }, () => w()));
+  await Promise.all(Array.from({ length: Math.min(SP.d, 12, n) }, () => w()));
   return chunks;
 }
 /* ---------- download panel (UI only: shows progress of downloads that are already running) ---------- */
@@ -324,10 +363,10 @@ async function fastUp(it) {
   const w = async (k) => { for (;;) { if (it.cx) throw new Error("cx"); const i = next++; if (i >= n) return;
     const bytes = Buffer.from(await file.slice(i * PS, (i + 1) * PS).arrayBuffer());
     const req = big ? new Api.upload.SaveBigFilePart({ fileId: id, filePart: i, fileTotalParts: n, bytes }) : new Api.upload.SaveFilePart({ fileId: id, filePart: i, bytes });
-    let ok = false; for (let a = 0; a < 4 && !ok; a++) { const L = live(), c = a === 3 ? client : L[(i + k + a) % L.length]; try { ok = await withT(c.invoke(req), a === 0 ? 30000 : 90000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); if (c !== client) { const j = poolLive.indexOf(c); if (j >= 0) poolLive.splice(j, 1); } if (a === 3) throw e; } }
+    let ok = await WKput(id, i, n, big, bytes); for (let a = 0; a < 4 && !ok; a++) { const L = live(), c = a === 3 ? client : L[(i + k + a) % L.length]; try { ok = await withT(c.invoke(req), a === 0 ? 30000 : 90000, "upload part"); } catch (e) { console.warn("part", i, "attempt", a, e); if (c !== client) { const j = poolLive.indexOf(c); if (j >= 0) poolLive.splice(j, 1); } if (a === 3) throw e; } }
     if (!ok) throw new Error("part failed");
     sent += bytes.length; it.p = sent / size; { const tn = Date.now(); if (tn - wT >= 1500) { const v = (sent - wB) / ((tn - wT) / 1000); wS = wS ? wS * 0.5 + v * 0.5 : v; wT = tn; wB = sent; } it.sp = wS ? (wS / 1048576).toFixed(1) + " MB/s" : ""; } /* current speed (last few seconds), not the average since start */ const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
-  await Promise.all(Array.from({ length: Math.min(SP.u, n) }, (_, k) => w(k)));
+  await Promise.all(Array.from({ length: Math.min(SP.u, 12, n) }, (_, k) => w(k)));
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
   const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
   const r = await withT(client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []) + (it.vc || ""), randomId: rnd() })), 60000, "finishing upload");
@@ -559,7 +598,7 @@ async function speedTest() {
     if (dl) { R[i].d = "Testing..."; draw(); msg("Testing download: " + SPM[i][0]); R[i].d = (await timed((st) => downRun(st, SPM[i][1], dl), 10000)); if (my !== stRun) return; if (R[i].d === null) { R[i].d = "Failed"; if (lastErr) msg("Download: " + lastErr); } draw(); } else R[i].d = "-";
   }
   done = true; draw(); console.info("speed test connections:", nc);
-  const bu = mx("u"), bd = mx("d"); if (bu >= 0) SP.u = SPM[bu][1]; if (bd >= 0) SP.d = SPM[bd][1]; localStorage.setItem("sp2", JSON.stringify(SP));
+  const bu = mx("u"), bd = mx("d"); if (bu >= 0) SP.u = SPM[bu][1]; if (bd >= 0) SP.d = SPM[bd][1]; localStorage.setItem("sp3", JSON.stringify(SP));
   const le = lastErr ? "  [last error: " + String(lastErr).slice(0, 120) + "]" : ""; const msg1 = (t) => msg(t + le); msg1(bu >= 0 && bd >= 0 ? (bu === bd ? `Using ${SPM[bu][0]} for uploads and downloads` : `Using ${SPM[bu][0]} for uploads and ${SPM[bd][0]} for downloads`) : bu >= 0 ? `Using ${SPM[bu][0]} for uploads. Keep a file over 12 MB in your drive to test downloads.` : "Test failed. Check your connection and try again.");
 }
 
@@ -794,6 +833,7 @@ $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; }
   await connP;
   bootStep("Checking your account", 35);
   if (!(await client.checkAuthorization())) await login();
+  wkStart();
   getPool().catch(() => {});
   bootStep("Opening your drive", 55);
   try { const m = await client.getMe(), n = [m.firstName, m.lastName].filter(Boolean).join(" ") || m.username || "User", p = String(m.phone || ""); me = { id: String(m.id), n, i: n[0].toUpperCase(), p: p ? `+${p.slice(0, 3)} ${p.slice(3, 7)} ••• ${p.slice(-3)}` : "" }; } catch (e) {}
