@@ -14,13 +14,14 @@ const P = {
   fplus: "M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M12 10v6 M9 13h6", photo: "M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M9 9.5h.01",
   video: "M3 6h12v12H3z M15 10l6-3v10l-6-3z", doc: "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6", music: "M9 18V5l11-2v13 M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3z M20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M6 11a6 6 0 0 0 12 0 M12 17v4", up: "M12 16V4 M7 9l5-5 5 5 M4 20h16", down: "M12 4v12 M7 11l5 5 5-5 M4 20h16",
+  star: "M12 3.2l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.4 9.5l6-.8z",
   share: "M12 3v12 M7 8l5-5 5 5 M5 12v8h14v-8", trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13", search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-5-5",
   plus: "M12 5v14 M5 12h14", check: "M5 12l5 5 9-10", back: "M19 12H5 M11 6l-6 6 6 6", dots: "M12 5h.01 M12 12h.01 M12 19h.01", play: "M7 4v16l13-8z", pause: "M8 5v14 M16 5v14",
   prev: "M19 5v14L9 12z M5 5v14", next: "M5 5v14l10-7z M19 5v14", shuf: "M16 3h5v5 M4 20 21 3 M21 16v5h-5 M15 15l6 6 M4 4l5 5", heart: "M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z",
   head: "M4 14v-2a8 8 0 0 1 16 0v2 M4 14h4v6H4z M16 14h4v6h-4z", lock: "M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3", info: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v5 M12 8h.01",
   out: "M10 4H5v16h5 M16 8l4 4-4 4 M20 12H9", chev: "M9 6l6 6-6 6", x: "M6 6l12 12 M18 6 6 18", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
   grid: "M4 4h7v7H4z M13 4h7v7h-7z M4 13h7v7H4z M13 13h7v7h-7z", cloud: "M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z", list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01", gauge: "M4 17a9 9 0 1 1 16 0 M12 14l4-4",
-  cdn: "M6 9l6 6 6-6", cup: "M6 15l6-6 6 6", warn: "M12 8v5 M12 16.5h.01 M12 3l10 18H2z", retry: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
+  cdn: "M6 9l6 6 6-6", cup: "M6 15l6-6 6 6", warn: "M12 8v5 M12 16.5h.01 M12 3l10 18H2z", retry: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7", pencil: "M4 20h4L19 9l-4-4L4 16z M13 7l4 4",
 };
 const ic = (n, s = 20) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${P[n]}"/></svg>`;
 const KI = { photo: "photo", video: "video", audio: "music", doc: "doc" }, KN = { photo: "Photos", video: "Videos", doc: "Docs", audio: "Audio" }, KC = { photo: "#1e3a8a", video: "#2563eb", doc: "#60a5fa", audio: "#93c5fd" };
@@ -28,14 +29,14 @@ const kind = (f) => /^image/.test(f.mime) || /\.(jpe?g|png|gif|webp|heic)$/i.tes
 const fmt = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : b > 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.ceil(b / 1e3) + " KB";
 const fmtT = (s) => { s = Math.round(s || 0); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
 const dlabel = (d) => { const t = new Date(), y = new Date(Date.now() - 864e5); return d.toDateString() === t.toDateString() ? "Today" : d.toDateString() === y.toDateString() ? "Yesterday" : d.toLocaleDateString("en", { month: "long", year: "numeric" }); };
-const cap = (fo, pl, x) => TAG + (fo ? "\nf:" + fo : "") + (pl.length ? "\np:" + pl.join("|") : "") + (x ? "\nx:" + x : "");
+const cap = (fo, pl, x, s, n) => TAG + (fo ? "\nf:" + fo : "") + (pl.length ? "\np:" + pl.join("|") : "") + (x ? "\nx:" + x : "") + (s ? "\ns:1" : "") + (n ? "\nn:" + n : "");
 
-let files = [], tab = "home", cat = "", folder = "", q = "", pSeg = "all", album = "", aSeg = "tracks", curPl = "", me = { n: "User", p: "", i: "U" };
+let files = [], tab = "home", cat = "", favOnly = false, folder = "", q = "", pSeg = "all", album = "", aSeg = "tracks", curPl = "", me = { n: "User", p: "", i: "U" };
 const sel = new Set(), ex = new Set(JSON.parse(localStorage.getItem("ex") || "[]")), exP = new Set(JSON.parse(localStorage.getItem("exP") || "[]"));
 const PAL = ["#93b4ff", "#f9b98b", "#b9a3fb", "#a5d8f5", "#f5a9bd", "#f3d68b", "#9fdccf", "#a9aedf", "#9fd9aa", "#b8bcc6"];
 let fc = {}; try { fc = JSON.parse(localStorage.getItem("fc") || "{}") || {}; } catch (e) {}
 const setCol = (n, c) => { if (!n || !c) return; fc[n] = c; try { localStorage.setItem("fc", JSON.stringify(fc)); } catch (e) {} };
-const colorPick = () => `<div class="cl">Colour</div><div class="cp">${PAL.map((c, i) => `<label class="sw"><input type="radio" name="fc" value="${c}"${i === 0 ? " checked" : ""}><span style="background:${c}">${ic("check", 20)}</span></label>`).join("")}</div>`;
+const colorPick = (cur) => `<div class="cl">Colour</div><div class="cp">${PAL.map((c, i) => `<label class="sw"><input type="radio" name="fc" value="${c}"${(cur ? c === cur : i === 0) ? " checked" : ""}><span style="background:${c}">${ic("check", 20)}</span></label>`).join("")}</div>`;
 const saveEx = () => { localStorage.setItem("ex", JSON.stringify([...ex])); localStorage.setItem("exP", JSON.stringify([...exP])); };
 const byId = (id) => files.find((f) => f.id === Number(id));
 const folders = () => [...new Set([...files.map((f) => f.folder).filter(Boolean), ...ex])];
@@ -126,7 +127,7 @@ function toFile(m) {
     const d = m.document, at = d.attributes, a = at.find((x) => x.fileName), t = at.find((x) => x.duration !== undefined), txt = m.message || "";
     const f = { id: m.id, msg: m, name: a ? a.fileName : "file", size: Number(d.size), mime: d.mimeType || "", date: new Date(m.date * 1000), dur: t ? Math.round(t.duration) : 0,
       folder: ((txt.match(/^f:(.*)$/m) || [])[1] || txt.split("\n")[0].replace(TAG, "").replace(OLD, "")).trim(), pls: ((txt.match(/^p:(.*)$/m) || [])[1] || "").split("|").filter(Boolean) };
-    f.vm = ((m.message || "").match(/^v:(\S+)$/m) || [])[1] || ""; f.trashed = Number(((m.message || "").match(/^x:(\d+)$/m) || [])[1] || 0); f.kind = kind(f); return f;
+    f.vm = ((m.message || "").match(/^v:(\S+)$/m) || [])[1] || ""; f.trashed = Number(((m.message || "").match(/^x:(\d+)$/m) || [])[1] || 0); f.fav = /^s:1$/m.test(m.message || ""); f.kind = kind(f); f.cn = ((m.message || "").match(/^n:(.*)$/m) || [])[1] || ""; if (f.cn) f.name = f.cn; return f;
   }
 const TRASH_DAYS = 30; let trash = [], vault = [];
 const setFiles = (list) => { files = list.filter((f) => !f.trashed && !f.vm); trash = list.filter((f) => f.trashed && !f.vm).sort((x, y) => y.trashed - x.trashed); vault = list.filter((f) => f.vm).sort((x, y) => y.date - x.date); if ($("vlt")) vaultList(); };
@@ -153,8 +154,21 @@ async function doLoad() {
   setFiles(ms.filter((m) => m.document).map(toFile).sort((a, b) => b.date - a.date)); purgeOld();
   first = false; saveCache(); render();
 }
-async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl) }); f.folder = fo; f.pls = pl; saveCache(); }
-async function fastGet(f, onP, write) {
+async function renameFile(f, nn) {
+  nn = String(nn || "").replace(/[\r\n]+/g, " ").trim().slice(0, 120); if (!nn) return;
+  const xr = /\.[A-Za-z0-9]{1,8}$/, oe = (f.name.match(xr) || [""])[0]; if (oe && !xr.test(nn)) nn += oe;
+  if (nn === f.name) return; const old = f.name, oc = f.cn;
+  const paint = (t) => { const d = document.querySelector(".vw.lt .dt .t18"); if (d) d.textContent = t; document.querySelectorAll(".vw .row .f1 > b").forEach((b) => { b.textContent = t; }); render(); };
+  f.name = nn; f.cn = nn; saveCache(); paint(nn); status("Renamed");
+  try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, 0, f.fav, nn) }); } catch (e) { f.name = old; f.cn = oc; saveCache(); paint(old); status("Could not rename: " + (e.message || "try again")); }
+}
+function renameD(f) { nameD("Rename file", "", (n) => renameFile(f, n), false, { n: f.name, b: "Save" }); const i = $("nm"), d = f.name.lastIndexOf("."); if (i) i.setSelectionRange(0, d > 0 ? d : f.name.length); }
+async function toggleFav(id) {
+  const f = byId(id); if (!f) return; const v = !f.fav; f.fav = v; saveCache(); render(); status(v ? "Added to Favourites" : "Removed from Favourites");
+  try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, 0, v, f.cn) }); } catch (e) { f.fav = !v; saveCache(); render(); status("Could not update: " + (e.message || "try again")); }
+}
+async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl, 0, f.fav, f.cn) }); f.folder = fo; f.pls = pl; saveCache(); }
+async function fastGet(f, onP, write, dli) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
@@ -162,10 +176,11 @@ async function fastGet(f, onP, write) {
   const t0 = Date.now(); while (!lanes.length && !wdone && Date.now() - t0 < 25000) await sleep(40); /* start as soon as the FIRST connection is ready; the others join while downloading */
   if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
   const main = () => lanes.find((l) => l.c === client) || lanes[0];
-  const w = async () => { for (;;) { const i = next++; if (i >= n) return;
+  const w = async () => { for (;;) { await dGate(dli); const i = next++; if (i >= n) return;
     const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const l = lanes[i % lanes.length]; let r;
     try { r = await withT(l.c.invoke(req(), l.dd), 45000, "download part"); }
     catch (e) { const alt = l === main() ? lanes.find((x) => x !== l) : main(); if (!alt) throw e; console.warn("part", i, e); r = await withT(alt.c.invoke(req(), alt.dd), 60000, "download part"); }
+    if (dli && dli.cx) throw new Error("cancelled");
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
@@ -175,61 +190,73 @@ async function fastGet(f, onP, write) {
 /* ---------- download panel (UI only: shows progress of downloads that are already running) ---------- */
 const DR = 28, DC = 2 * Math.PI * DR;
 let DL = [], dId = 0, dMin = false, dAuto = 0;
-const dAct = () => DL.some((i) => i.st === "dn");
+const dAct = () => DL.some((i) => i.st === "dn"), dBusy = () => DL.some((i) => i.st === "dn" || i.st === "pz");
+const dWake = (it) => { if (it.wk) it.wk.splice(0).forEach((r) => r()); };
+const dGate = async (it) => { if (!it) return; while (it.ps && !it.cx) await new Promise((r) => (it.wk = it.wk || []).push(r)); if (it.cx) throw new Error("cancelled"); }; /* pause = workers wait here between parts; cancel = they throw */
 function dlAdd(f) {
-  clearTimeout(dAuto); if (!dAct() && !DL.some((i) => i.st === "err")) DL = [];
+  clearTimeout(dAuto); if (!dBusy() && !DL.some((i) => i.st === "err")) DL = [];
   DL = DL.filter((i) => i.fid !== f.id);
   const it = { id: ++dId, fid: f.id, f, name: f.name, size: f.size || 1, kind: f.kind, st: "dn", got: 0, sp: 0, lt: Date.now(), lg: 0 };
   DL.push(it); dMin = false; drawD(); return it;
 }
 function dlProg(it, a, t) {
+  if (it.cx) return;
   const now = Date.now(); it.got = Number(a); if (Number(t)) it.size = Number(t);
   const dt = (now - it.lt) / 1000; if (dt >= 0.6) { const v = (it.got - it.lg) / dt; it.sp = it.sp ? it.sp * 0.6 + v * 0.4 : v; it.lt = now; it.lg = it.got; }
   liveD();
 }
-const dlOk = (it) => { it.st = "ok"; it.got = it.size; it.sp = 0; drawD(); if (!dAct() && !DL.some((i) => i.st === "err")) dAuto = setTimeout(() => { if (!dAct()) { DL = DL.filter((i) => i.st === "err"); drawD(); } }, 6000); };
-const dlErr = (it, e) => { it.st = "err"; it.msg = errText(e); it.sp = 0; drawD(); };
+const dAutoClear = (ms) => { clearTimeout(dAuto); if (!dBusy() && !DL.some((i) => i.st === "err")) dAuto = setTimeout(() => { if (!dBusy()) { DL = DL.filter((i) => i.st === "err"); drawD(); } }, ms); };
+const dlOk = (it) => { if (it.cx) return; it.st = "ok"; it.got = it.size; it.sp = 0; drawD(); dAutoClear(6000); };
+const dlCx = (it) => { it.cx = true; it.ps = false; it.st = "cx"; it.got = 0; it.sp = 0; dWake(it); drawD(); dAutoClear(2200); };
+const dlErr = (it, e) => { if (it.cx) return dlCx(it); it.st = "err"; it.msg = errText(e); it.sp = 0; drawD(); };
+function dlPause(it) {
+  if (it.nop || it.cx) return;
+  if (it.st === "dn") { it.st = "pz"; it.ps = true; it.sp = 0; }
+  else if (it.st === "pz") { it.st = "dn"; it.ps = false; it.sp = 0; it.lt = Date.now(); it.lg = it.got; dWake(it); }
+}
 function dStats() {
-  let tot = 0, got = 0, sp = 0, rem = 0;
-  for (const i of DL) { tot += i.size; got += i.st === "ok" ? i.size : i.got; if (i.st === "dn") { sp += i.sp; rem += i.size - i.got; } }
-  return { n: DL.length, ok: DL.filter((i) => i.st === "ok").length, err: DL.some((i) => i.st === "err"), act: dAct(), pct: tot ? Math.min(100, Math.round(got / tot * 100)) : 0, sp, eta: sp > 1 ? rem / sp : 0 };
+  let tot = 0, got = 0, sp = 0, rem = 0; const L = DL.filter((i) => i.st !== "cx");
+  for (const i of L) { tot += i.size; got += i.st === "ok" ? i.size : i.got; if (i.st === "dn") { sp += i.sp; rem += i.size - i.got; } }
+  return { n: L.length, ok: L.filter((i) => i.st === "ok").length, err: L.some((i) => i.st === "err"), act: dAct(), busy: dBusy(), nb: DL.filter((i) => i.st === "dn" || i.st === "pz").length, pz: !dAct() && dBusy(), pct: tot ? Math.min(100, Math.round(got / tot * 100)) : 0, sp, eta: sp > 1 ? rem / sp : 0 };
 }
 function liveD() {
   const s = dStats(), mb = (s.sp / 1048576).toFixed(1);
   if ($("dfg")) $("dfg").style.strokeDashoffset = DC * (1 - s.pct / 100);
-  if ($("dpc")) $("dpc").textContent = s.pct + "%";
-  if ($("dss")) $("dss").textContent = s.sp > 1 ? `${mb} MB/s \u00b7 ${fmtT(s.eta)} left` : "Starting...";
-  for (const i of DL) if (i.st === "dn") { const b = $("dp" + i.id), t = $("dt" + i.id); if (b) b.style.width = Math.round(i.got / i.size * 100) + "%"; if (t) t.textContent = `${fmt(i.got)} of ${fmt(i.size)}`; }
+  if ($("dpc") && s.busy && !s.pz) $("dpc").textContent = s.pct + "%";
+  if ($("dss") && s.busy) $("dss").textContent = s.act ? (s.sp > 1 ? `${mb} MB/s \u00b7 ${fmtT(s.eta)} left` : "Starting...") : "Tap play to continue where it stopped";
+  for (const i of DL) if (i.st === "dn" || i.st === "pz") { const b = $("dp" + i.id), t = $("dt" + i.id); if (b) b.style.width = Math.round(i.got / i.size * 100) + "%"; if (t) t.textContent = (i.st === "pz" ? "Paused \u00b7 " : "") + `${fmt(i.got)} of ${fmt(i.size)}`; }
   if ($("dmp")) $("dmp").style.width = s.pct + "%";
-  if ($("dms")) $("dms").textContent = s.pct + "%" + (s.sp > 1 ? ` \u00b7 ${mb} MB/s` : "");
+  if ($("dms") && s.busy) $("dms").textContent = s.pz ? "Paused \u00b7 " + s.pct + "%" : s.pct + "%" + (s.sp > 1 ? ` \u00b7 ${mb} MB/s` : "");
 }
 const dRow = (it) => {
-  const on = it.st === "dn";
-  const body = on ? `<div class="dpb"><div id="dp${it.id}" style="width:${Math.round(it.got / it.size * 100)}%"></div></div><small id="dt${it.id}">${fmt(it.got)} of ${fmt(it.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${it.st === "ok" ? fmt(it.size) + " \u00b7 Saved" : esc(it.msg || "Download failed")}</small>`;
-  const a = it.st === "ok" ? `<span class="dck">${ic("check", 15)}</span>` : it.st === "err" ? `<button class="bt" data-a="drt:${it.id}">${ic("retry", 15)}Retry</button>` : "";
+  const on = it.st === "dn", pz = it.st === "pz";
+  const body = on || pz ? `<div class="dpb"><div id="dp${it.id}" style="width:${Math.round(it.got / it.size * 100)}%"></div></div><small id="dt${it.id}">${pz ? "Paused \u00b7 " : ""}${fmt(it.got)} of ${fmt(it.size)}</small>` : `<small style="${it.st === "err" ? "color:#b91c1c" : ""}">${it.st === "ok" ? fmt(it.size) + " \u00b7 Saved" : it.st === "cx" ? "Cancelled" : esc(it.msg || "Download failed")}</small>`;
+  const a = on || pz ? `<div class="acts">${it.nop ? "" : `<button class="drb l ac" data-a="dpz:${it.id}">${ic(on ? "pause" : "play", 16)}</button>`}<button class="drb l" data-a="dxc:${it.id}">${ic("x", 16)}</button></div>` : it.st === "ok" ? `<span class="dck">${ic("check", 15)}</span>` : `<button class="bt" data-a="drt:${it.id}">${ic("retry", 15)}${it.st === "cx" ? "Restart" : "Retry"}</button>`;
   return `<div class="dfr ${on ? "on" : it.st}"><div class="dti">${ic(it.st === "err" ? "warn" : KI[it.kind] || "doc", 21)}</div><div class="dnm f1"><b>${esc(it.name)}</b>${body}</div>${a}</div>`;
 };
 function drawD() {
   const el = $("dl"), mn = $("dlm");
   if (!DL.length) { el.classList.add("hide"); mn.classList.add("hide"); document.documentElement.style.setProperty("--dh", "0px"); return; }
-  const s = dStats(), done = !s.act && !s.err, title = s.act ? "Downloading" : s.err ? "Needs attention" : "All done";
+  const s = dStats(), done = !s.busy && !s.err && s.n > 0, title = s.act ? "Downloading" : s.pz ? "Paused" : s.err ? "Needs attention" : s.n ? "All done" : "Cancelled", canP = DL.some((i) => (i.st === "dn" || i.st === "pz") && !i.nop);
   if (dMin) {
     el.classList.add("hide"); mn.classList.remove("hide"); document.documentElement.style.setProperty("--dh", "74px");
-    mn.innerHTML = `<div class="row" data-a="dexp"><div class="dmt ${s.act ? "dpulse" : ""}">${ic(s.act ? "down" : s.err ? "warn" : "check", 20)}</div><div class="f1"><b>${title}${s.act && s.n > 1 ? ` \u00b7 ${s.ok} of ${s.n}` : ""}</b><small id="dms">${s.act ? s.pct + "%" : s.err ? "Tap to retry" : "Saved to your device"}</small></div><button data-a="dexp">${ic("cup", 22)}</button>${s.act ? "" : `<button data-a="dx">${ic("x", 19)}</button>`}</div><div class="dln"><div id="dmp" style="width:${s.pct}%"></div></div>`;
+    mn.innerHTML = `<div class="row"><div class="dmt ${s.act ? "dpulse" : ""}" data-a="dexp">${ic(s.act ? "down" : s.pz ? "pause" : s.err ? "warn" : "check", 20)}</div><div class="f1" data-a="dexp"><b>${title}${s.busy && s.n > 1 ? ` \u00b7 ${s.ok} of ${s.n}` : ""}</b><small id="dms">${s.busy ? s.pct + "%" : s.err ? "Tap to retry" : "Saved to your device"}</small></div>${s.busy && canP ? `<button data-a="dpa">${ic(s.act ? "pause" : "play", 20)}</button>` : ""}<button data-a="dexp">${ic("cup", 22)}</button>${s.busy ? "" : `<button data-a="dx">${ic("x", 19)}</button>`}</div><div class="dln"><div id="dmp" style="width:${s.pct}%"></div></div>`;
     liveD(); return;
   }
   mn.classList.add("hide"); el.classList.remove("hide");
-  const sub = s.act ? (s.n === 1 ? "1 file" : `${s.ok} of ${s.n} done`) + " \u00b7 Keep this page open" : s.err ? "Some files failed" : `${s.ok} ${s.ok === 1 ? "file" : "files"} saved`;
-  el.innerHTML = `<div class="dgrab"></div><div class="dsum"><div class="dring"><svg width="64" height="64" viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="${DR}"/><circle id="dfg" class="fg" cx="32" cy="32" r="${DR}" stroke-dasharray="${DC}" stroke-dashoffset="${DC * (1 - s.pct / 100)}"/></svg><div id="dpc">${done ? ic("check", 26) : s.pct + "%"}</div></div><div class="f1"><b>${title}</b><small>${sub}</small><small id="dss">${s.act ? "Starting..." : done ? "Saved to your device" : "Tap Retry to try again"}</small></div><button class="drb" data-a="${s.act ? "dmin" : "dx"}">${ic(s.act ? "cdn" : "x", s.act ? 20 : 18)}</button></div><div>${DL.map(dRow).join("")}</div>${done ? `<button class="bt p" style="width:100%;margin-top:12px" data-a="dx">Done</button>` : ""}`;
+  const sub = s.busy ? (s.n === 1 ? "1 file" : `${s.ok} of ${s.n} done`) + (s.pz ? " \u00b7 Not downloading" : " \u00b7 Keep this page open") : s.err ? "Some files failed" : s.n ? `${s.ok} ${s.ok === 1 ? "file" : "files"} saved` : "Nothing was saved";
+  const hdr = s.busy ? `<div class="acts">${s.nb > 1 ? (canP ? `<button class="drb" data-a="dpa">${ic(s.act ? "pause" : "play", 18)}</button>` : "") + `<button class="drb" data-a="dxa">${ic("x", 18)}</button>` : ""}<button class="drb" data-a="dmin">${ic("cdn", 20)}</button></div>` : `<button class="drb" data-a="dx">${ic("x", 18)}</button>`;
+  el.innerHTML = `<div class="dgrab"></div><div class="dsum"><div class="dring"><svg width="64" height="64" viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="${DR}"/><circle id="dfg" class="fg" cx="32" cy="32" r="${DR}" stroke-dasharray="${DC}" stroke-dashoffset="${DC * (1 - s.pct / 100)}"/></svg><div id="dpc">${done ? ic("check", 26) : s.pz ? ic("pause", 24) : !s.n ? ic("x", 24) : s.pct + "%"}</div></div><div class="f1"><b>${title}</b><small>${sub}</small><small id="dss">${s.act ? "Starting..." : s.pz ? "Tap play to continue where it stopped" : done ? "Saved to your device" : s.err ? "Tap Retry to try again" : ""}</small></div>${hdr}</div><div>${DL.map(dRow).join("")}</div>${done ? `<button class="bt p" style="width:100%;margin-top:12px" data-a="dx">Done</button>` : ""}`;
   document.documentElement.style.setProperty("--dh", el.offsetHeight + 24 + "px"); liveD();
 }
 async function getFile(f, write, dli) {
   f = await ready(f); if (!f.msg) throw new Error("File not found. Refresh the page and try again.");
   if (!dli) status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast", lastD = 0;
   const onP = (a, t) => { const now = Date.now(); if (now - lastD < 200 && a < t) return; lastD = now; if (dli) { dlProg(dli, a, t); return; } const s = (now - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
+  if (dli) Object.defineProperty(onP, "isCanceled", { get: () => !!dli.cx });
   let out;
-  try { out = await fastGet(f, onP, write); }
-  catch (e) { const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP }); if (write) { await write(0, b); out = null; } else out = [b]; }
+  try { out = await fastGet(f, onP, write, dli); }
+  catch (e) { if (dli && dli.cx) throw e; if (dli) { dli.nop = true; dli.ps = false; if (dli.st === "pz") dli.st = "dn"; dWake(dli); drawD(); } const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP }); if (write) { await write(0, b); out = null; } else out = [b]; }
   if (!dli) status(); return out;
 }
 async function fileBuf(f) {
@@ -237,12 +264,13 @@ async function fileBuf(f) {
   const b = new Uint8Array(t); let o = 0; for (const c of ch) { b.set(c, o); o += c.length; } return b;
 }
 async function download(f) {
+  if (DL.some((i) => i.fid === f.id && (i.st === "dn" || i.st === "pz"))) { dMin = false; drawD(); status("Already downloading"); return; }
   let h = null;
   if (window.showSaveFilePicker && f.size > 20e6) { try { h = await window.showSaveFilePicker({ suggestedName: f.name }); } catch (e) { if (e && e.name === "AbortError") return; h = null; } }
   const it = dlAdd(f);
   try {
-    if (h) { const ws = await h.createWritable(); try { await getFile(f, (pos, data) => ws.write({ type: "write", position: pos, data }), it); await ws.close(); } catch (e) { try { await ws.abort(); } catch (_) {} throw e; } }
-    else { const ch = await getFile(f, undefined, it), a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(ch, { type: f.mime })); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    if (h) { const ws = await h.createWritable(); try { await getFile(f, (pos, data) => ws.write({ type: "write", position: pos, data }), it); if (it.cx) throw new Error("cancelled"); await ws.close(); } catch (e) { try { await ws.abort(); } catch (_) {} throw e; } }
+    else { const ch = await getFile(f, undefined, it); if (it.cx) throw new Error("cancelled"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(ch, { type: f.mime })); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
     dlOk(it);
   } catch (e) { dlErr(it, e); }
 }
@@ -251,8 +279,8 @@ async function shareFiles(list) {
   if (navigator.canShare && navigator.canShare({ files: fs })) { try { await navigator.share({ files: fs }); } catch (e) {} }
   else { status("Sharing is not supported in this browser, downloading instead"); list.forEach(download); }
 }
-async function del(ids) { status("Moving to Trash..."); for (const id of ids) { const f = byId(id); if (f) { try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, Date.now()) }); } catch (e) { console.warn("trash failed", e); status(e.message); } } } sel.clear(); closeV(); await load(); status(); }
-async function restoreIt(ids) { status("Restoring..."); for (const id of ids) { const f = trash.find((x) => x.id === id); if (f) { try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls) }); } catch (e) { status(e.message); } } } await load(); status(); trashView(); }
+async function del(ids) { status("Moving to Trash..."); for (const id of ids) { const f = byId(id); if (f) { try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, Date.now(), f.fav, f.cn) }); } catch (e) { console.warn("trash failed", e); status(e.message); } } } sel.clear(); closeV(); await load(); status(); }
+async function restoreIt(ids) { status("Restoring..."); for (const id of ids) { const f = trash.find((x) => x.id === id); if (f) { try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, 0, f.fav, f.cn) }); } catch (e) { status(e.message); } } } await load(); status(); trashView(); }
 async function purgeIt(ids) { status("Deleting..."); try { await client.deleteMessages("me", ids, { revoke: true }); } catch (e) { status(e.message); } await load(); status(); trashView(); }
 function trashView() {
   closeV(); const el = document.createElement("div"), left = (f) => Math.max(0, Math.ceil((f.trashed + TRASH_DAYS * 864e5 - Date.now()) / 864e5));
@@ -260,6 +288,17 @@ function trashView() {
     (trash.length ? `<div class="cd">${trash.map((f) => `<div class="r"><span class="fi">${ic(KI[f.kind], 24)}</span><div class="n f1"><b>${esc(f.name)}</b><small>${fmt(f.size)} \u00b7 ${left(f)} days left</small></div><button class="bt" data-a="trs:${f.id}" style="padding:6px 12px;font-size:13px">Restore</button><button class="ib" data-a="trd:${f.id}">${ic("trash", 18)}</button></div>`).join("")}</div>` : `<div class="emp"><b>Trash is empty</b></div>`);
   document.body.append(el);
 }
+async function editFolder(old, nw, col) {
+  if (nw !== old && folders().includes(nw)) { status('A folder named "' + nw + '" already exists'); return; }
+  const list = nw === old ? [] : files.concat(trash).filter((f) => f.folder === old); let bad = 0;
+  for (let i = 0; i < list.length; i++) { const f = list[i]; status(`Renaming... ${i + 1} of ${list.length}`);
+    try { await client.editMessage("me", { message: f.id, text: cap(nw, f.pls, f.trashed, f.fav, f.cn) }); f.folder = nw; } catch (e) { bad++; console.warn("rename failed", e); await sleep(300); } }
+  if (nw !== old && !bad) { if (ex.has(old)) { ex.delete(old); ex.add(nw); saveEx(); } const c = col || fc[old]; delete fc[old]; setCol(nw, c); if (folder === old) folder = nw; if (album === old) album = nw; }
+  else if (nw !== old) { if (list.some((f) => f.folder === nw)) { ex.add(nw); saveEx(); } setCol(nw, col || fc[old]); setCol(old, col); }
+  else setCol(old, col);
+  saveCache(); render(); status(bad ? `${bad} file${bad > 1 ? "s" : ""} could not be renamed. Open Edit again to retry.` : "Saved");
+}
+const editFolderD = (n) => nameD(tab === "photos" ? "Edit album" : "Edit folder", "", (nw, c, col) => editFolder(n, nw, col), true, { n, c: fc[n], b: "Save" });
 async function toFolder(ids, name) { for (const id of ids) { const f = byId(id); status("Updating..."); await setCap(f, name, f.pls); } sel.clear(); status(); render(); }
 
 /* ---------- upload queue ---------- */
@@ -296,9 +335,10 @@ async function runU() {
 }
 function drawU() {
   const el = $("up"), mn = $("upm"), V = document.documentElement.style;
-  if (!uOpen || !UQ.length) { el.classList.add("hide"); mn.classList.add("hide"); V.setProperty("--uh", "0px"); return; }
+  if (!uOpen || !UQ.length) { $("nav").classList.remove("upl"); el.classList.add("hide"); mn.classList.add("hide"); V.setProperty("--uh", "0px"); return; }
   const n = UQ.length, ok = UQ.filter((i) => i.st === "ok").length, err = UQ.some((i) => i.st === "err"), act = UQ.some((i) => i.st === "up" || i.st === "wait"), cur = UQ.find((i) => i.st === "up"), done = !act && !err;
   const q = UQ.filter((i) => i.st !== "cx"), tot = q.reduce((a, i) => a + i.file.size, 0) || 1, got = q.reduce((a, i) => a + (i.st === "ok" ? i.file.size : i.st === "up" || i.st === "err" ? i.file.size * i.p : 0), 0), pct = Math.min(100, Math.round(got / tot * 100));
+  $("nav").classList.toggle("upl", act); $("nav").style.setProperty("--p", pct);
   const bps = cur && parseFloat(cur.sp) ? parseFloat(cur.sp) * 1048576 : 0, rem = q.filter((i) => i.st === "wait" || i.st === "up").reduce((a, i) => a + i.file.size * (1 - i.p), 0);
   const title = act ? "Uploading" : err ? "Needs attention" : "Upload complete", spd = bps ? `${cur.sp} \u00b7 ${fmtT(rem / bps)} left` : "Starting...";
   if (uMin) {
@@ -321,8 +361,9 @@ function drawU() {
 /* ---------- modals ---------- */
 const closeM = () => document.querySelectorAll(".md").forEach((e) => e.remove());
 function modal(html, c) { closeM(); const d = document.createElement("div"); d.className = "md" + (c ? " c" : ""); d.innerHTML = `<div class="${c ? "dg" : "sh"}">${c ? "" : '<div class="grab"></div>'}${html}</div>`; d.onclick = (e) => { if (e.target === d) closeM(); }; document.body.append(d); return d; }
-function nameD(title, label, ok, colors) {
-  modal(`<div class="t16">${title}</div><input class="in" id="nm" placeholder="Name">${label ? `<label class="row" style="font-size:13px"><input type="checkbox" id="ck" checked>${label}</label>` : ""}${colors ? colorPick() : ""}<div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt p" data-a="hx:${reg(() => { const v = $("nm").value.trim(); if (!v) return; const c = $("ck") && $("ck").checked, k = document.querySelector("input[name=fc]:checked"), col = k ? k.value : ""; closeM(); ok(v, c, col); })}">Create</button></div>`, 1); $("nm").focus();
+function nameD(title, label, ok, colors, init) {
+  init = init || {};
+  modal(`<div class="t16">${title}</div><input class="in" id="nm" placeholder="Name" value="${esc(init.n || "")}">${label ? `<label class="row" style="font-size:13px"><input type="checkbox" id="ck" checked>${label}</label>` : ""}${colors ? colorPick(init.c) : ""}<div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt p" data-a="hx:${reg(() => { const v = $("nm").value.trim(); if (!v) return; const c = $("ck") && $("ck").checked, k = document.querySelector("input[name=fc]:checked"), col = k ? k.value : ""; closeM(); ok(v, c, col); })}">${init.b || "Create"}</button></div>`, 1); $("nm").focus();
 }
 const confirmD = (t, s, label, fn) => modal(`<div class="t16">${t}</div><small style="font-size:13px">${s}</small><div class="row end"><button class="bt" data-a="cm">Cancel</button><button class="bt d" data-a="hx:${reg(() => { closeM(); fn(); })}">${label}</button></div>`, 1);
 const mrow = (i, t, fn, c) => `<button class="mr ${c || ""}" data-a="hx:${reg(fn)}">${ic(i, 20)}${t}</button>`;
@@ -339,7 +380,7 @@ const delD = (ids) => confirmD(ids.length > 1 ? "Move files to Trash?" : "Move f
 function menu(f) {
   modal(`<div class="t16" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(f.name)}</div>` +
     (f.kind === "audio" ? mrow("list", "Add to playlist", () => plSheet(f)) + (curPl && aSeg === "pls" ? mrow("x", "Remove from playlist", async () => { closeM(); await setCap(f, f.folder, f.pls.filter((n) => n !== curPl)); render(); }) : "") : "") +
-    (f.kind === "photo" || f.kind === "video" ? mrow("fplus", "Add to album", () => albumSheet([f.id])) : "") + mrow("share", "Share", () => shareSheet([f])) + mrow("down", "Download", () => { closeM(); download(f); }) + mrow("trash", "Delete", () => delD([f.id]), "r2"));
+    (f.kind === "photo" || f.kind === "video" ? mrow("fplus", "Add to album", () => albumSheet([f.id])) : "") + mrow("pencil", "Rename", () => renameD(f)) + mrow("share", "Share", () => shareSheet([f])) + mrow("down", "Download", () => { closeM(); download(f); }) + mrow("trash", "Delete", () => delD([f.id]), "r2"));
 }
 
 /* ---------- player ---------- */
@@ -367,12 +408,13 @@ function drawMP() {
 
 /* ---------- views ---------- */
 const emp = (i, t, s, b) => `<div class="emp"><div class="ic">${ic(i, 32)}</div><b>${t}</b>${s}${b ? `<button class="bt p" data-a="up" style="margin-top:4px">${ic("up", 18)}${b}</button>` : ""}</div>`;
-const srch = (ph) => `<div class="row"><input class="sb f1" id="q" placeholder="${ph}" value="${esc(q)}"><button class="pb" data-a="up">${ic("up", 20)}</button></div>`;
+const srch = (ph) => `<div class="row"><input class="sb f1" id="q" placeholder="${ph}" value="${esc(q)}"></div>`;
 const seg = (it, cur, a) => `<div class="seg">${it.map(([k, i, l]) => `<button class="${k === cur ? "on" : ""}" data-a="${a}:${k}">${ic(i, 20)}${l}</button>`).join("")}</div>`;
-const rowF = (f) => `<div class="r" data-a="op:${f.id}"><span class="fi">${ic(KI[f.kind], 24)}</span><div class="n f1"><b>${esc(f.name)}</b><small>${fmt(f.size)}${f.folder ? " · " + esc(f.folder) : ""}</small></div><button class="ib" data-a="sh:${f.id}">${ic("share", 18)}</button><button class="ib" data-a="dl:${f.id}">${ic("down", 18)}</button><button class="ib" data-a="rm:${f.id}">${ic("trash", 18)}</button></div>`;
+const rowF = (f) => `<div class="r" data-a="op:${f.id}"><span class="fi">${ic(KI[f.kind], 24)}</span><div class="n f1"><b>${esc(f.name)}</b><small>${fmt(f.size)}${f.folder ? " · " + esc(f.folder) : ""}</small></div><button class="ib fv${f.fav ? " on" : ""}" data-a="fv:${f.id}">${ic("star", 18)}</button><button class="ib" data-a="sh:${f.id}">${ic("share", 18)}</button><button class="ib" data-a="dl:${f.id}">${ic("down", 18)}</button><button class="ib" data-a="rm:${f.id}">${ic("trash", 18)}</button></div>`;
 const hit = (f) => f.name.toLowerCase().includes(q.toLowerCase());
 
 function homeV() {
+  const favs = files.filter((f) => f.fav);
   const ks = ["photo", "video", "doc", "audio"], tot = {}, cnt = {}; ks.forEach((k) => { tot[k] = 0; cnt[k] = 0; }); files.forEach((f) => { tot[f.kind] += f.size; cnt[f.kind]++; });
   const sum = ks.reduce((a, k) => a + tot[k], 0), C = 163.4; let off = 0, arcs = "";
   ks.forEach((k) => { const l = sum ? tot[k] / sum * C : 0; if (l > 0) { arcs += `<circle cx="32" cy="32" r="26" fill="none" stroke="${KC[k]}" stroke-width="10" stroke-dasharray="${Math.max(l - (l < C - 1 ? 3 : 0), 1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 32 32)"/>`; off += l; } });
@@ -382,18 +424,19 @@ function homeV() {
   <div class="lg">${ks.map((k) => `<div><span style="color:${KC[k]};display:flex">${ic(KI[k], 17)}</span><span>${KN[k]}</span><em>${fmt(tot[k])}</em></div>`).join("")}</div></div>
   <div class="qa"><button data-a="up"><i>${ic("up", 22)}</i>Upload</button><button data-a="nf"><i>${ic("fplus", 22)}</i>Folder</button><button data-a="sw"><i>${ic("share", 22)}</i>Share</button><button data-a="sr"><i>${ic("search", 22)}</i>Search</button></div>
   <div class="tl"><button data-a="tab:photos">${ic("photo", 22)}<b>Photos</b><small>${cnt.photo} items</small></button><button data-a="cat:video">${ic("video", 22)}<b>Videos</b><small>${cnt.video} items</small></button><button data-a="cat:doc">${ic("doc", 22)}<b>Documents</b><small>${cnt.doc} items</small></button><button data-a="tab:audio">${ic("music", 22)}<b>Audio</b><small>${cnt.audio} items</small></button></div>
+  ${favs.length ? `<div class="row sp"><span class="lb2" style="color:#0f172a">Favourites</span><button class="lnk" data-a="fva">See all</button></div><div class="shelf">${favs.slice(0, 12).map((f) => `<button class="ft" data-a="op:${f.id}"><span class="fi">${ic(KI[f.kind], 22)}</span><b>${esc(f.name)}</b><small>${fmt(f.size)}</small></button>`).join("")}</div>` : ""}
   ${files.length ? `<div class="lb2" style="color:#0f172a">Recent</div><div class="cd">${files.slice(0, 5).map(rowF).join("")}</div>` : ""}`;
 }
 function filesV() {
-  const l = files.filter((f) => (!folder || f.folder === folder) && (!cat || f.kind === cat) && hit(f));
+  const l = files.filter((f) => (!folder || f.folder === folder) && (!cat || f.kind === cat) && (!favOnly || f.fav) && hit(f));
   return srch("Search in My Drive") + seg([["", "grid", "All"], ["photo", "photo", "Photos"], ["video", "video", "Videos"], ["doc", "doc", "Docs"], ["audio", "music", "Audio"]], cat, "cat") +
-    `<div class="ch"><button class="${folder ? "" : "on"}" data-a="fo:~">All folders</button>${folders().map((n) => `<button class="${n === folder ? "on" : ""}" data-a="fo:${esc(n)}"><i style="display:flex;${fc[n] ? "color:" + fc[n] : ""}">${ic("folder", 15)}</i>${esc(n)}</button>`).join("")}</div>` +
-    (l.length ? `<div class="cd">${l.map(rowF).join("")}</div>` : emp("folder", "No files yet", "Upload your first file and it will be saved in your Telegram.", "Upload files"));
+    `<div class="ch"><button class="fvc ${favOnly ? "on" : ""}" data-a="fvt">${ic("star", 15)}Favourites<em>${files.filter((f) => f.fav).length}</em></button><button class="${folder ? "" : "on"}" data-a="fo:~">All folders</button>${folders().map((n) => `<button class="${n === folder ? "on" : ""}" data-a="fo:${esc(n)}"><i style="display:flex;${fc[n] ? "color:" + fc[n] : ""}">${ic("folder", 15)}</i>${esc(n)}</button>`).join("")}${folder ? `<button data-a="fed:${esc(folder)}">${ic("pencil", 14)}Edit</button>` : ""}</div>` +
+    (l.length ? `<div class="cd">${l.map(rowF).join("")}</div>` : (favOnly ? emp("star", "No favourites here", "Tap the star on any file to add it. Try another filter too.") : emp("folder", "No files yet", "Upload your first file and it will be saved in your Telegram.", "Upload files")));
 }
 function photosV() {
   const all = files.filter((f) => f.kind === "photo" || f.kind === "video"), als = folders().filter((n) => all.some((f) => f.folder === n) || ex.has(n));
   let h = srch("Search photos") + seg([["all", "grid", "All"], ["photo", "photo", "Photos"], ["video", "video", "Videos"], ["album", "folder", "Albums"]], pSeg, "ps") +
-    `<div class="row sp"><span class="lb2">Albums</span><button class="plus" data-a="nal">${ic("plus", 17)}</button></div>` +
+    `<div class="row sp"><span class="lb2">Albums</span><span class="row">${album ? `<button class="plus" data-a="fed:${esc(album)}">${ic("pencil", 15)}</button>` : ""}<button class="plus" data-a="nal">${ic("plus", 17)}</button></span></div>` +
     (als.length ? `<div class="g2">${als.map((n) => `<button class="alc ${n === album ? "on" : ""}${fc[n] ? " cc" : ""}" ${fc[n] ? `style="background:${fc[n]}"` : ""} data-a="al:${esc(n)}">${ic("folder", 22)}<span><b>${esc(n)}</b><small>${all.filter((f) => f.folder === n).length} items</small></span></button>`).join("")}</div>` : "");
   if (pSeg === "album") return h;
   const l = all.filter((f) => (pSeg === "all" || f.kind === pSeg) && (!album || f.folder === album) && hit(f));
@@ -404,7 +447,7 @@ function photosV() {
   if (sel.size) h += `<div class="selb"><span>${sel.size} selected</span><span><button data-a="ssh">${ic("share", 19)}</button><button data-a="sdl">${ic("down", 19)}</button><button data-a="sab">${ic("fplus", 19)}</button><button data-a="srm">${ic("trash", 19)}</button><button data-a="scl">${ic("x", 19)}</button></span></div>`;
   return h;
 }
-const trackRow = (f) => { const on = Q[qi] && Q[qi].id === f.id; return `<div class="r" data-a="pp:${f.id}"><div class="ic ${on ? "on" : ""}">${ic(on && playing ? "pause" : /voice/i.test(f.name) ? "mic" : "music", 21)}</div><div class="n f1"><b ${on ? 'class="bl"' : ""}>${esc(f.name)}</b><small>${f.dur ? fmtT(f.dur) + " · " : ""}${fmt(f.size)}</small></div><button class="ib" data-a="pm:${f.id}">${ic("dots", 19)}</button></div>`; };
+const trackRow = (f) => { const on = Q[qi] && Q[qi].id === f.id; return `<div class="r" data-a="pp:${f.id}"><div class="ic ${on ? "on" : ""}">${ic(on && playing ? "pause" : /voice/i.test(f.name) ? "mic" : "music", 21)}</div><div class="n f1"><b ${on ? 'class="bl"' : ""}>${esc(f.name)}</b><small>${f.dur ? fmtT(f.dur) + " · " : ""}${fmt(f.size)}</small></div><button class="ib fv${f.fav ? " on" : ""}" data-a="fv:${f.id}">${ic("star", 18)}</button><button class="ib" data-a="pm:${f.id}">${ic("dots", 19)}</button></div>`; };
 const trackList = () => files.filter((f) => f.kind === "audio" && hit(f) && (!curPl || aSeg !== "pls" || f.pls.includes(curPl)));
 function audioV() {
   let h = srch("Search audio") + `<div class="seg2"><button class="${aSeg === "tracks" ? "on" : ""}" data-a="as:tracks">Tracks</button><button class="${aSeg === "pls" ? "on" : ""}" data-a="as:pls">Playlists</button></div>`;
@@ -450,7 +493,7 @@ async function thumb(btn) {
     btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) { console.warn("thumb fail", e); btn.insertAdjacentHTML("beforeend", `<small style="position:absolute;left:4px;right:4px;bottom:24px;font-size:9px;line-height:1.1;color:#b91c1c;word-break:break-all">${esc(String((e && e.message) || e).slice(0, 70))}</small>`); }
 }
 function render(keep) {
-  $("nav").innerHTML = [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="${tab === t[0] ? "on" : ""}">${ic(t[1], 20)}${t[2]}</button>`).join("");
+  $("nav").innerHTML = '<div class="np">' + [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="nt${tab === t[0] ? " on" : ""}">${ic(t[1], 22)}${t[2]}</button>`).join("") + '</div><div class="nh"><div class="nr"><button class="nf" data-a="up" aria-label="Upload">' + ic("plus", 28) + '</button></div></div>';
   $("v").innerHTML = first && !files.length && tab !== "profile" ? skelV() : { home: homeV, files: filesV, photos: photosV, audio: audioV, profile: profileV }[tab]();
   if (tab === "photos") { const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target); } })); document.querySelectorAll(".g button").forEach((b) => io.observe(b)); }
   if (keep) { const i = $("q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
@@ -460,7 +503,7 @@ function render(keep) {
 /* ---------- cache, skeleton, speed test ---------- */
 let first = true, stRun = 0;
 const ckey = () => "fc1_" + (me.id || "");
-const saveCache = () => { try { localStorage.setItem(ckey(), JSON.stringify(files.map((f) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime, d: +f.date, dur: f.dur, folder: f.folder, pls: f.pls, kind: f.kind })))); } catch (e) {} };
+const saveCache = () => { try { localStorage.setItem(ckey(), JSON.stringify(files.map((f) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime, d: +f.date, dur: f.dur, folder: f.folder, pls: f.pls, kind: f.kind, fav: f.fav, cn: f.cn })))); } catch (e) {} };
 const loadCache = () => { try { const a = JSON.parse(localStorage.getItem(ckey()) || "null"); if (!a) return false; files = a.map((x) => ({ ...x, date: new Date(x.d), msg: null })); first = false; return true; } catch (e) { return false; } };
 const ready = async (f) => { if (f.msg) return f;
   try { const [m] = await client.getMessages("me", { ids: [f.id] }); if (m && m.document) { f.msg = m; const g = byId(f.id); if (g) g.msg = m; return f; } } catch (e) { console.warn("fetch message failed", e); }
@@ -533,7 +576,7 @@ function viewer(id) {
 function details(id) {
   const f = byId(id), ext = (f.name.split(".").pop() || "file").toLowerCase(), el = document.createElement("div"); el.className = "vw lt";
   const kv = [["Type", ext === "pdf" ? "PDF document" : ext.toUpperCase() + " file"], ["Folder", f.folder || "None"], ["Added", f.date.toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" }) + ", " + f.date.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" })]];
-  el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><b class="f1 t16">Details</b></div><div class="dt"><div class="big">${ic(KI[f.kind], 44)}</div><b class="t18" style="text-align:center;word-break:break-all">${esc(f.name)}</b><small>${fmt(f.size)}</small></div><div class="row"><button class="bt p f1" data-a="dl:${f.id}">${ic("down", 18)}Download</button><button class="bt f1" data-a="sh:${f.id}">${ic("share", 18)}Share</button></div><div class="cd">${kv.map((k) => `<div class="kv"><span>${k[0]}</span><span>${esc(k[1])}</span></div>`).join("")}</div><button class="del" data-a="rm:${f.id}">${ic("trash", 18)}Move to Trash</button>`;
+  el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><b class="f1 t16">Details</b></div><div class="dt"><div class="big">${ic(KI[f.kind], 44)}</div><b class="t18" style="text-align:center;word-break:break-all">${esc(f.name)}</b><small>${fmt(f.size)}</small></div><div class="row"><button class="bt p f1" data-a="dl:${f.id}">${ic("down", 18)}Download</button><button class="bt f1" data-a="sh:${f.id}">${ic("share", 18)}Share</button></div><div class="row"><button class="bt f1" data-a="rnf:${f.id}">${ic("pencil", 18)}Rename</button></div><div class="cd">${kv.map((k) => `<div class="kv"><span>${k[0]}</span><span>${esc(k[1])}</span></div>`).join("")}</div><button class="del" data-a="rm:${f.id}">${ic("trash", 18)}Move to Trash</button>`;
   document.body.append(el);
 }
 
@@ -627,7 +670,8 @@ const act = {
   tab: (x) => { tab = x; q = ""; if (x !== "photos") sel.clear(); render(); window.scrollTo(0, 0); }, up: () => $("fi").click(), cm: closeM, vc: closeV, rl: () => location.reload(),
   hx: (x) => { const fn = H.get(Number(x)); if (fn) fn(); }, eye: () => { const i = $("pw"); i.type = i.type === "password" ? "text" : "password"; },
   nf: () => nameD("New folder", "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); folder = n; tab = "files"; render(); status("New files will go into: " + n); }, true),
-  cat: (x) => { cat = x; tab = "files"; render(); }, fo: (x) => { folder = x === "~" ? "" : x; render(); },
+  rnf: (x) => { const f = byId(x); if (f) renameD(f); }, fv: (x) => toggleFav(Number(x)), fvt: () => { favOnly = !favOnly; render(); }, fva: () => { favOnly = true; cat = ""; folder = ""; q = ""; tab = "files"; render(); },
+  cat: (x) => { cat = x; tab = "files"; render(); }, fed: (x) => editFolderD(x), fo: (x) => { folder = x === "~" ? "" : x; render(); },
   sr: () => { tab = "files"; render(); $("q").focus(); }, sw: () => { tab = "files"; render(); status("Tap the share icon on any file"); },
   op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "audio" ? act.pp(x) : details(x); },
   sh: (x) => shareSheet([byId(x)]), dl: (x) => download(byId(x)).catch((e) => status(e.message)), rm: (x) => delD([Number(x)]), ab: (x) => albumSheet([Number(x)]), pm: (x) => menu(byId(x)),
@@ -641,7 +685,11 @@ const act = {
   shuf: () => { const l = trackList().sort(() => Math.random() - .5); if (l.length) playQ(l, 0); },
   mt: () => { AU.paused ? AU.play() : AU.pause(); }, mn: () => nextT(1), mb: () => nextT(-1),
   uc: () => { clearTimeout(uT); uOpen = false; if (!uBusy) UQ = []; drawU(); }, ur: (x) => { UQ[x].st = "wait"; UQ[x].p = 0; drawU(); runU(); }, ux: (x) => { const it = UQ[x]; if (it.st === "wait") it.st = "cx"; else it.cx = true; drawU(); },
-  dmin: () => { dMin = true; drawD(); }, dexp: () => { dMin = false; drawD(); }, dx: () => { clearTimeout(dAuto); DL = DL.filter((i) => i.st === "dn"); drawD(); },
+  dmin: () => { dMin = true; drawD(); }, dexp: () => { dMin = false; drawD(); }, dx: () => { clearTimeout(dAuto); DL = DL.filter((i) => i.st === "dn" || i.st === "pz"); drawD(); },
+  dpz: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it) { dlPause(it); drawD(); } },
+  dxc: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it && (it.st === "dn" || it.st === "pz")) dlCx(it); },
+  dpa: () => { const go = !dAct(); DL.forEach((i) => { if ((go && i.st === "pz") || (!go && i.st === "dn")) dlPause(i); }); drawD(); },
+  dxa: () => { DL.filter((i) => i.st === "dn" || i.st === "pz").forEach(dlCx); },
   drt: (x) => { const it = DL.find((i) => i.id === Number(x)); if (it) download(it.f); },
   umin: () => { uMin = true; drawU(); }, uexp: () => { uMin = false; drawU(); },
   spd: () => speedTest(),
@@ -666,6 +714,9 @@ document.addEventListener("keydown", (e) => {
 });
 document.addEventListener("pointerdown", (e) => { const b = e.target.closest(".g button"); if (b) { hold = setTimeout(() => { held = true; const id = Number(b.dataset.t); sel.has(id) ? sel.delete(id) : sel.add(id); render(); }, 450); } });
 ["pointerup", "pointerleave", "pointercancel"].forEach((t) => document.addEventListener(t, () => clearTimeout(hold)));
+const isTxt = (el) => el && el.matches && el.matches("input:not([type=file]):not([type=checkbox]):not([type=radio]),textarea");
+document.addEventListener("focusin", (e) => { if (isTxt(e.target)) document.body.classList.add("kb"); });
+document.addEventListener("focusout", () => setTimeout(() => { if (!isTxt(document.activeElement)) document.body.classList.remove("kb"); }, 150));
 $("fi").onchange = (e) => { enqueue([...e.target.files]); e.target.value = ""; };
 
 (async () => {

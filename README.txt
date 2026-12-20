@@ -4,6 +4,10 @@ Online setup (no local install):
 2) Cloudflare Pages: build command "npm run build", output folder "dist"
 3) Pages environment variables: VITE_API_ID and VITE_API_HASH
 
+Notes (v9):
+- Downloads: every file now has Pause/Resume and Cancel buttons (plus Pause all / Cancel all when several files are downloading). Resume continues from the same place. Cancel discards the partial file. If the fast path fails and the app falls back to the normal download, Pause is hidden for that file (Cancel still works).
+- Folders and albums: select a folder (Files tab) or an album (Photos tab) and tap the pencil / Edit button to change its name and colour. Renaming updates the caption of every file inside it in Telegram. The colour is stored on this device.
+
 Speed notes (v8):
 - Upload speed and time-left now show the CURRENT speed (last few seconds) instead of the average since the start, which was dragged down by the slow first seconds.
 
