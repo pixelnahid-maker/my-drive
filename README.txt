@@ -1,3 +1,5 @@
+v22: video play. Tap a video (Videos tab, Photos grid or Files) to open the player. It STREAMS: the service worker (public/sw.js) catches the player's range requests and the page reads only the needed 512 KB parts from Telegram, so it starts quickly and seeking works. If the service worker is not active yet (first visit) or streaming fails, the whole file is loaded first and then played. Browsers play mp4/m4v/mov (H.264) and webm; mkv/avi cannot be played (use Download). New video uploads now get a thumbnail, duration and size (made in the browser); videos uploaded before v22 keep the plain icon.
+
 My Drive (Telegram cloud) - web app
 Online setup (no local install):
 1) Upload these files to your GitHub repository (replace index.html and main.js; keep package.json and vite.config.js)

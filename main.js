@@ -371,7 +371,10 @@ async function fastUp(it) {
     sent += bytes.length; it.p = sent / size; { const tn = Date.now(); if (tn - wT >= 1500) { const v = (sent - wB) / ((tn - wT) / 1000); wS = wS ? wS * 0.5 + v * 0.5 : v; wT = tn; wB = sent; } it.sp = wS ? (wS / 1048576).toFixed(1) + " MB/s" : ""; } /* current speed (last few seconds), not the average since start */ const nw = Date.now(); if (nw - lastD > 250 || sent >= size) { lastD = nw; drawU(); } } };
   await Promise.all(Array.from({ length: Math.min(SP.u, 12, n) }, (_, k) => w(k)));
   const input = big ? new Api.InputFileBig({ id, parts: n, name: file.name }) : new Api.InputFile({ id, parts: n, name: file.name, md5Checksum: "" });
-  const media = new Api.InputMediaUploadedDocument({ file: input, mimeType: file.type || "application/octet-stream", attributes: [new Api.DocumentAttributeFilename({ fileName: file.name })], forceFile: true });
+  const vi = isVid(file) ? await videoInfo(file) : null; let th; /* video: duration + size + a small cover picture, so the grid shows a thumbnail and the length */
+  if (vi && vi.jpg) { try { th = await withT(client.uploadFile({ file: new CustomFile("thumb.jpg", vi.jpg.length, "", Buffer.from(vi.jpg)), workers: 1 }), 20000, "thumbnail"); } catch (e) { console.warn("thumb upload failed", e); } }
+  const attrs = [new Api.DocumentAttributeFilename({ fileName: file.name })]; if (vi) attrs.push(new Api.DocumentAttributeVideo({ duration: vi.dur, w: vi.w, h: vi.h, supportsStreaming: true }));
+  const media = new Api.InputMediaUploadedDocument({ file: input, thumb: th, mimeType: file.type || "application/octet-stream", attributes: attrs, forceFile: !vi });
   const r = await withT(client.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message: cap(it.fo, []) + (it.vc || ""), randomId: rnd() })), 60000, "finishing upload");
   const um = r.updates && r.updates.find((u) => u.message && u.message.id); return r.id || (um && um.message.id);
 }
@@ -654,7 +657,7 @@ async function speedTest() {
 }
 
 /* ---------- viewer ---------- */
-const iC = new Map(), closeV = () => { cancelView(); document.querySelectorAll(".vw").forEach((e) => e.remove()); };
+const iC = new Map(), closeV = () => { cancelView(); document.querySelectorAll(".vw").forEach((e) => { e.querySelectorAll("video").forEach((v) => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch (x) {} }); if (e.classList.contains("vp") && e.dataset.u) { try { URL.revokeObjectURL(e.dataset.u); } catch (x) {} } e.remove(); }); };
 function viewer(id) {
   const l = files.filter((f) => f.kind === "photo"); let i = l.findIndex((f) => f.id === Number(id)), x0 = 0; const el = document.createElement("div"); el.className = "vw lt"; document.body.append(el);
   const draw = async () => {
@@ -673,6 +676,72 @@ function viewer(id) {
   };
   el.ontouchstart = (e) => { x0 = e.touches[0].clientX; }; el.ontouchend = (e) => { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 70) { i = Math.max(0, Math.min(l.length - 1, i + (dx < 0 ? 1 : -1))); draw(); } };
   draw();
+}
+/* ---------- video: streaming player ---------- */
+/* The <video> tag asks for byte ranges of /vs/<id>/<name>?s=<size>&t=<type>. The service worker (sw.js) catches those requests and asks THIS page for the bytes.
+   The page then reads just those 512 KB parts from Telegram (fast media-host connections), so playback starts at once and seeking works. */
+const isVid = (file) => /^video/.test(file.type || "") || /\.(mp4|m4v|mov|webm)$/i.test(file.name || "");
+function videoInfo(file) {
+  return new Promise((res) => {
+    const v = document.createElement("video"), u = URL.createObjectURL(file); let done = false, tm = 0;
+    const end = (r) => { if (done) return; done = true; clearTimeout(tm); try { v.removeAttribute("src"); v.load(); URL.revokeObjectURL(u); } catch (e) {} res(r); };
+    tm = setTimeout(() => end(null), 8000);
+    v.muted = true; v.playsInline = true; v.preload = "auto"; v.onerror = () => end(null);
+    let sk = false; const seek = () => { if (sk || !v.duration || !isFinite(v.duration)) return; sk = true; v.currentTime = Math.min(1, v.duration / 10); };
+    v.onloadedmetadata = seek; v.onloadeddata = seek;
+    v.onseeked = () => { try {
+      const w0 = v.videoWidth, h0 = v.videoHeight, dur = v.duration || 0; if (!w0 || !h0) return end(null);
+      const k = Math.min(1, 320 / Math.max(w0, h0)), c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w0 * k)); c.height = Math.max(1, Math.round(h0 * k)); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+      c.toBlob(async (b) => { let jpg = null; try { jpg = b ? new Uint8Array(await b.arrayBuffer()) : null; } catch (e) {} end({ dur, w: w0, h: h0, jpg }); }, "image/jpeg", 0.8);
+    } catch (e) { end(null); } };
+    v.src = u;
+  });
+}
+const VCH = 512 * 1024, vPart = new Map(), vFly = new Map();
+async function vsPart(f, i) { /* one 512 KB part of a file; small memory cache + one request per part at a time */
+  const k = f.id + ":" + i;
+  if (vPart.has(k)) { const c = vPart.get(k); vPart.delete(k); vPart.set(k, c); return c; }
+  if (vFly.has(k)) return vFly.get(k);
+  const p = (async () => {
+    f = await ready(f); const d = f.msg && f.msg.media && f.msg.media.document; if (!d) throw new Error("File not found");
+    const fdc = d.dcId, loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
+    const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * VCH), limit: VCH });
+    const wp = warmLanes(fdc), lanes = laneMap.get(fdc); let wd = false; wp.finally(() => { wd = true; });
+    const t0 = Date.now(); while (!lanes.length && !wd && Date.now() - t0 < 25000) await sleep(40);
+    if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
+    const LL = lanes.filter((x) => x.c !== client), L2 = LL.length ? LL : lanes, l = L2[i % L2.length]; let r;
+    try { r = await withT(l.c.invoke(req(), l.dd), 30000, "video part"); }
+    catch (e) { const alt = lanes.find((x) => x !== l); if (!alt) throw e; r = await withT(alt.c.invoke(req(), alt.dd), 45000, "video part"); }
+    if (!r.bytes) throw new Error("redirect");
+    const u = new Uint8Array(r.bytes.length); u.set(r.bytes); return u;
+  })();
+  vFly.set(k, p);
+  try { const u = await p; vPart.set(k, u); while (vPart.size > 48) vPart.delete(vPart.keys().next().value); return u; } finally { vFly.delete(k); }
+}
+async function vsRange(f, start, end) {
+  const a = Math.floor(start / VCH), b = Math.floor(end / VCH), n = Math.ceil(f.size / VCH);
+  const ps = await Promise.all(Array.from({ length: b - a + 1 }, (_, j) => vsPart(f, a + j)));
+  for (let j = 1; j <= 2; j++) if (b + j < n) vsPart(f, b + j).catch(() => {}); /* read ahead */
+  const out = new Uint8Array(ps.reduce((x, y) => x + y.length, 0)); let o = 0; for (const x of ps) { out.set(x, o); o += x.length; }
+  const s0 = start - a * VCH; return out.slice(s0, s0 + (end - start + 1));
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async (ev) => {
+  const m = ev.data; if (!m || m.t !== "vs" || !ev.ports[0]) return; const port = ev.ports[0];
+  try { const f = byId(m.id) || trash.find((x) => x.id === m.id); if (!f) throw new Error("File not found"); const u = await vsRange(f, m.start, m.end); port.postMessage({ buf: u.buffer }, [u.buffer]); }
+  catch (e) { port.postMessage({ err: errText(e) }); }
+});
+function videoViewer(id) {
+  const f = byId(id); if (!f) return; closeV(); if (typeof AU !== "undefined" && !AU.paused) AU.pause();
+  const el = document.createElement("div"); el.className = "vw vp"; document.body.append(el);
+  const mime = /quicktime/i.test(f.mime || "") ? "video/mp4" : (f.mime || "video/mp4");
+  el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} \u00b7 ${fmt(f.size)}${f.dur ? " \u00b7 " + fmtT(f.dur) : ""}</small></div><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im vpl" id="vpl"><video id="vvid" controls playsinline preload="metadata"></video></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
+  const v = el.querySelector("video"), box = el.querySelector("#vpl"); let mode = "", bad = false;
+  const fail = (t) => { if (!el.isConnected) return; box.innerHTML = `<div class="pdx">${t}<br>Use Download to open it.</div>`; };
+  const asBlob = async () => { mode = "blob"; try { const bl = new Blob([await fileBuf(f, "v")], { type: mime }); if (!el.isConnected) return; const u = URL.createObjectURL(bl); el.dataset.u = u; v.src = u; v.play().catch(() => {}); } catch (e) { if (el.isConnected && !/cancel/i.test((e && e.message) || "")) fail("Could not load this video."); } };
+  v.onerror = () => { if (bad || !el.isConnected) return; const big = f.size > 100e6; if (mode === "stream" && !(v.error && v.error.code === 4 && big)) { asBlob(); return; } bad = true; fail(v.error && v.error.code === 4 ? "This video format can't be played in the browser." : "Could not play this video."); };
+  getThumb(f).then((u) => { if (u && el.isConnected && !v.currentTime) v.poster = u; }).catch(() => {});
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) { mode = "stream"; v.src = `/vs/${f.id}/${encodeURIComponent(f.name)}?s=${f.size}&t=${encodeURIComponent(mime)}`; v.play().catch(() => {}); }
+  else asBlob(); /* no service worker yet (first visit): load the whole file, then play */
 }
 /* ---------- pdf viewer ---------- */
 P.zoom = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-5-5 M11 8v6 M8 11h6";
@@ -830,11 +899,11 @@ const act = {
   rnf: (x) => { const f = byId(x); if (f) renameD(f); }, fv: (x) => toggleFav(Number(x)), fvt: () => { favOnly = !favOnly; render(); }, fva: () => { favOnly = true; cat = ""; folder = ""; q = ""; tab = "files"; render(); },
   cat: (x) => { cat = x; tab = "files"; render(); }, fed: (x) => editFolderD(x), fo: (x) => { folder = x === "~" ? "" : x; render(); },
   sr: () => { tab = "files"; render(); $("q").focus(); }, sw: () => { tab = "files"; render(); status("Tap the share icon on any file"); },
-  op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "audio" ? act.pp(x) : isPdf(f) ? pdfViewer(x) : details(x); },
+  op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "video" ? videoViewer(x) : f.kind === "audio" ? act.pp(x) : isPdf(f) ? pdfViewer(x) : details(x); },
   sh: (x) => shareSheet([byId(x)]), dl: (x) => download(byId(x)).catch((e) => status(e.message)), rm: (x) => delD([Number(x)]), ab: (x) => albumSheet([Number(x)]), pm: (x) => menu(byId(x)),
   ps: (x) => { pSeg = x; render(); }, al: (x) => { album = album === x ? "" : x; pSeg = "all"; render(); },
   nal: () => nameD("New album", sel.size ? `Add ${sel.size} selected item${sel.size > 1 ? "s" : ""} to this album` : "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); c && sel.size ? toFolder([...sel], n) : render(); }, true),
-  ph: (x) => { if (held) { held = false; return; } if (sel.size) { sel.has(Number(x)) ? sel.delete(Number(x)) : sel.add(Number(x)); render(); } else { const f = byId(x); f.kind === "photo" ? viewer(x) : isPdf(f) ? pdfViewer(x) : details(x); } },
+  ph: (x) => { if (held) { held = false; return; } if (sel.size) { sel.has(Number(x)) ? sel.delete(Number(x)) : sel.add(Number(x)); render(); } else { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "video" ? videoViewer(x) : isPdf(f) ? pdfViewer(x) : details(x); } },
   ssh: () => shareSheet([...sel].map(byId)), sdl: () => [...sel].map(byId).forEach(download), sab: () => albumSheet([...sel]), srm: () => delD([...sel]), scl: () => { sel.clear(); render(); },
   as: (x) => { aSeg = x; curPl = ""; render(); }, pl: (x) => { curPl = x; render(); }, plb: () => { curPl = ""; render(); },
   npl: () => nameD("New playlist", "", (n) => { exP.add(n); saveEx(); render(); }),
