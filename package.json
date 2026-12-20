@@ -7,9 +7,10 @@
     "build": "vite build"
   },
   "dependencies": {
+    "big-integer": "^1.6.52",
     "buffer": "^6.0.3",
-    "telegram": "^2.26.16",
-    "big-integer": "^1.6.52"
+    "pdfjs-dist": "^3.11.174",
+    "telegram": "^2.26.16"
   },
   "devDependencies": {
     "vite": "^5.4.0",

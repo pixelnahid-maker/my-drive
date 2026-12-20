@@ -45,7 +45,7 @@ const plIcon = (n) => /fav/i.test(n) ? "heart" : /pod/i.test(n) ? "head" : /voic
 const H = new Map(); let hid = 0; const reg = (fn) => { H.set(++hid, fn); return hid; };
 const SP = JSON.parse(localStorage.getItem("sp2") || '{"u":16,"d":16}');
 let loadP = Promise.resolve();
-let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%(.*)$/.exec(t || ""); el.replaceChildren();
+let stT; const status = (t) => { clearTimeout(stT); const el = $("st"), m = /^(.*): (\d+)%(.*)$/.exec(t || ""); el.classList.remove("ldp"); el.replaceChildren();
   if (t) { const s = document.createElement("span"); s.textContent = m ? m[1] : t; el.append(s); if (m) { const b = document.createElement("b"); b.textContent = m[2] + "%" + m[3]; const r = document.createElement("i"); r.innerHTML = `<u style="width:${m[2]}%"></u>`; el.append(b, r); } }
   el.classList.toggle("hide", !t); el.classList.toggle("ld", !!t && /%|\.\.\./.test(t)); el.classList.toggle("pgs", !!m); if (t && !/%|\.\.\./.test(t)) stT = setTimeout(() => status(), 3500); };
 const DT = '<span class="dts"><span>.</span><span>.</span><span>.</span></span>';
@@ -168,7 +168,7 @@ async function toggleFav(id) {
   try { await client.editMessage("me", { message: f.id, text: cap(f.folder, f.pls, 0, v, f.cn) }); } catch (e) { f.fav = !v; saveCache(); render(); status("Could not update: " + (e.message || "try again")); }
 }
 async function setCap(f, fo, pl) { await client.editMessage("me", { message: f.id, text: cap(fo, pl, 0, f.fav, f.cn) }); f.folder = fo; f.pls = pl; saveCache(); }
-async function fastGet(f, onP, write, dli) {
+async function fastGet(f, onP, write, dli, ctl) {
   const d = f.msg.media && f.msg.media.document; if (!d) throw new Error("nodoc");
   const loc = new Api.InputDocumentFileLocation({ id: d.id, accessHash: d.accessHash, fileReference: d.fileReference, thumbSize: "" });
   const size = Number(d.size), fdc = d.dcId, CH = 512 * 1024, n = Math.ceil(size / CH), chunks = write ? null : new Array(n); let next = 0, got = 0;
@@ -176,11 +176,11 @@ async function fastGet(f, onP, write, dli) {
   const t0 = Date.now(); while (!lanes.length && !wdone && Date.now() - t0 < 25000) await sleep(40); /* start as soon as the FIRST connection is ready; the others join while downloading */
   if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
   const main = () => lanes.find((l) => l.c === client) || lanes[0];
-  const w = async () => { for (;;) { await dGate(dli); const i = next++; if (i >= n) return;
+  const w = async () => { for (;;) { await dGate(dli); if (ctl && ctl.cx) throw new Error("cancelled"); const i = next++; if (i >= n) return;
     const req = () => new Api.upload.GetFile({ location: loc, offset: bigInt(i * CH), limit: CH }); const l = lanes[i % lanes.length]; let r;
     try { r = await withT(l.c.invoke(req(), l.dd), 45000, "download part"); }
     catch (e) { const alt = l === main() ? lanes.find((x) => x !== l) : main(); if (!alt) throw e; console.warn("part", i, e); r = await withT(alt.c.invoke(req(), alt.dd), 60000, "download part"); }
-    if (dli && dli.cx) throw new Error("cancelled");
+    if ((dli && dli.cx) || (ctl && ctl.cx)) throw new Error("cancelled");
     if (!r.bytes) throw new Error("redirect");
     if (write) await write(i * CH, r.bytes); else chunks[i] = r.bytes;
     got += r.bytes.length; onP(got, size); } };
@@ -249,18 +249,29 @@ function drawD() {
   el.innerHTML = `<div class="dgrab"></div><div class="dsum"><div class="dring"><svg width="64" height="64" viewBox="0 0 64 64"><circle class="bg" cx="32" cy="32" r="${DR}"/><circle id="dfg" class="fg" cx="32" cy="32" r="${DR}" stroke-dasharray="${DC}" stroke-dashoffset="${DC * (1 - s.pct / 100)}"/></svg><div id="dpc">${done ? ic("check", 26) : s.pz ? ic("pause", 24) : !s.n ? ic("x", 24) : s.pct + "%"}</div></div><div class="f1"><b>${title}</b><small>${sub}</small><small id="dss">${s.act ? "Starting..." : s.pz ? "Tap play to continue where it stopped" : done ? "Saved to your device" : s.err ? "Tap Retry to try again" : ""}</small></div>${hdr}</div><div>${DL.map(dRow).join("")}</div>${done ? `<button class="bt p" style="width:100%;margin-top:12px" data-a="dx">Done</button>` : ""}`;
   document.documentElement.style.setProperty("--dh", el.offsetHeight + 24 + "px"); liveD();
 }
-async function getFile(f, write, dli) {
-  f = await ready(f); if (!f.msg) throw new Error("File not found. Refresh the page and try again.");
-  if (!dli) status("Loading " + f.name + "..."); const t0 = Date.now(); let tag = "fast", lastD = 0;
-  const onP = (a, t) => { const now = Date.now(); if (now - lastD < 200 && a < t) return; lastD = now; if (dli) { dlProg(dli, a, t); return; } const s = (now - t0) / 1000, sp = s > 0.8 ? ` \u00b7 ${(Number(a) / 1048576 / s).toFixed(1)} MB/s \u00b7 ${tag}` : ""; status(`${f.name}: ${Math.round(Number(a) / Number(t) * 100)}%${sp}`); };
-  if (dli) Object.defineProperty(onP, "isCanceled", { get: () => !!dli.cx });
-  let out;
-  try { out = await fastGet(f, onP, write, dli); }
-  catch (e) { if (dli && dli.cx) throw e; if (dli) { dli.nop = true; dli.ps = false; if (dli.st === "pz") dli.st = "dn"; dWake(dli); drawD(); } const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP }); if (write) { await write(0, b); out = null; } else out = [b]; }
-  if (!dli) status(); return out;
+/* ---------- load pill (progress + cancel for loads that are not in the download panel) ---------- */
+let curLd = null; const RC = 2 * Math.PI * 8;
+const ldShow = (c) => { curLd = c; const el = $("st"); clearTimeout(stT); el.className = "ldp"; el.innerHTML = `<svg width="26" height="26" viewBox="0 0 22 22"><circle class="rt" cx="11" cy="11" r="8"/><circle class="rf" cx="11" cy="11" r="8" stroke-dasharray="${RC * 0.04} ${RC}" transform="rotate(-90 11 11)"/></svg><div class="tx"><b></b><small>Starting...</small></div><button class="cn" data-a="lcx">Cancel</button>`; el.querySelector("b").textContent = c.name; };
+const ldUpd = (c, a, t) => { if (curLd !== c) return; const el = $("st"), p = Number(t) ? Number(a) / Number(t) : 0, rf = el.querySelector(".rf"), sm = el.querySelector("small"); if (!rf || !sm) return; rf.setAttribute("stroke-dasharray", `${RC * Math.max(0.04, Math.min(1, p))} ${RC}`); sm.textContent = `${fmt(Number(a))} of ${fmt(Number(t))} \u00b7 ${Math.round(p * 100)}%`; };
+const ldHide = (c) => { if (curLd !== c) return; curLd = null; const el = $("st"); el.className = "hide"; el.replaceChildren(); };
+const cancelView = () => { if (curLd && curLd.v) { curLd.cx = true; ldHide(curLd); } };
+async function getFile(f, write, dli, v) {
+  const ctl = dli ? null : { cx: false, v: v || "", name: f.name };
+  if (ctl) ldShow(ctl);
+  try { return await getFile0(f, write, dli, ctl); } finally { if (ctl) ldHide(ctl); }
 }
-async function fileBuf(f) {
-  const ch = await getFile(f); let t = 0; for (const c of ch) t += c.length;
+async function getFile0(f, write, dli, ctl) {
+  f = await ready(f); if (!f.msg) throw new Error("File not found. Refresh the page and try again.");
+  if (ctl && ctl.cx) throw new Error("cancelled"); const t0 = Date.now(); let tag = "fast", lastD = 0;
+  const onP = (a, t) => { const now = Date.now(); if (now - lastD < 200 && a < t) return; lastD = now; if (dli) { dlProg(dli, a, t); return; } if (ctl) ldUpd(ctl, a, t); };
+  Object.defineProperty(onP, "isCanceled", { get: () => !!((dli && dli.cx) || (ctl && ctl.cx)) });
+  let out;
+  try { out = await fastGet(f, onP, write, dli, ctl); }
+  catch (e) { if ((dli && dli.cx) || (ctl && ctl.cx)) throw e; if (dli) { dli.nop = true; dli.ps = false; if (dli.st === "pz") dli.st = "dn"; dWake(dli); drawD(); } const dd = f.msg.media && f.msg.media.document; console.warn("fast download failed", e, { fileDc: dd && dd.dcId, sessionDc: client.session.dcId, size: f.size }); tag = "normal (" + errText(e).slice(0, 36) + (dd ? ", dc" + dd.dcId + "/" + client.session.dcId : "") + ")"; const b = await client.downloadMedia(f.msg, { progressCallback: onP }); if (write) { await write(0, b); out = null; } else out = [b]; }
+  return out;
+}
+async function fileBuf(f, v) {
+  const ch = await getFile(f, undefined, undefined, v); let t = 0; for (const c of ch) t += c.length;
   const b = new Uint8Array(t); let o = 0; for (const c of ch) { b.set(c, o); o += c.length; } return b;
 }
 async function download(f) {
@@ -493,7 +504,7 @@ async function thumb(btn) {
     btn.style.backgroundImage = `url(${u})`; const i = btn.querySelector(".pi"); if (i) i.remove(); } catch (e) { console.warn("thumb fail", e); btn.insertAdjacentHTML("beforeend", `<small style="position:absolute;left:4px;right:4px;bottom:24px;font-size:9px;line-height:1.1;color:#b91c1c;word-break:break-all">${esc(String((e && e.message) || e).slice(0, 70))}</small>`); }
 }
 function render(keep) {
-  $("nav").innerHTML = '<div class="np">' + [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="nt${tab === t[0] ? " on" : ""}">${ic(t[1], 22)}${t[2]}</button>`).join("") + '</div><div class="nh"><div class="nr"><button class="nf" data-a="up" aria-label="Upload">' + ic("plus", 28) + '</button></div></div>';
+  $("nav").innerHTML = '<div class="np">' + [["home", "home", "Home"], ["files", "folder", "Files"], ["photos", "photo", "Photos"], ["audio", "music", "Audio"]].map((t) => `<button data-a="tab:${t[0]}" class="nt${tab === t[0] ? " on" : ""}">${ic(t[1], 19)}${t[2]}</button>`).join("") + '</div><div class="nh"><div class="nr"><button class="nf" data-a="up" aria-label="Upload">' + ic("plus", 22) + '</button></div></div>';
   $("v").innerHTML = first && !files.length && tab !== "profile" ? skelV() : { home: homeV, files: filesV, photos: photosV, audio: audioV, profile: profileV }[tab]();
   if (tab === "photos") { const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); thumb(e.target); } })); document.querySelectorAll(".g button").forEach((b) => io.observe(b)); }
   if (keep) { const i = $("q"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
@@ -553,25 +564,81 @@ async function speedTest() {
 }
 
 /* ---------- viewer ---------- */
-const iC = new Map(), closeV = () => document.querySelectorAll(".vw").forEach((e) => e.remove());
+const iC = new Map(), closeV = () => { cancelView(); document.querySelectorAll(".vw").forEach((e) => e.remove()); };
 function viewer(id) {
-  const l = files.filter((f) => f.kind === "photo"); let i = l.findIndex((f) => f.id === Number(id)), x0 = 0; const el = document.createElement("div"); el.className = "vw"; document.body.append(el);
+  const l = files.filter((f) => f.kind === "photo"); let i = l.findIndex((f) => f.id === Number(id)), x0 = 0; const el = document.createElement("div"); el.className = "vw lt"; document.body.append(el);
   const draw = async () => {
-    const f = l[i];
+    cancelView(); const f = l[i];
     el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} · ${fmt(f.size)}</small></div><span class="cnt">${i + 1} / ${l.length}</span><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im" id="im"><span class="spn"></span></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
     const ok = () => { const im = $("im"); return im && el.isConnected && l[i] === f ? im : null; };
-    const showFull = async () => { try { let u = iC.get(f.id); if (!u && f.size < 30e6) { const bl = new Blob([await fileBuf(f)], { type: f.mime || "image/jpeg" }); u = URL.createObjectURL(bl); iC.set(f.id, u); idbPut("f", f.id, { b: bl, t: Date.now(), n: bl.size }).then(idbTrim); }
-      const im = ok(); if (im) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) {} };
+    const showFull = async () => { try { let u = iC.get(f.id); if (!u && f.size < 30e6) { const bl = new Blob([await fileBuf(f, "v")], { type: f.mime || "image/jpeg" }); u = URL.createObjectURL(bl); iC.set(f.id, u); idbPut("f", f.id, { b: bl, t: Date.now(), n: bl.size }).then(idbTrim); }
+      const im = ok(); if (im) im.innerHTML = u ? `<img src="${u}">` : "Preview not available, use Download"; } catch (e) { const im = ok(); if (im && !im.querySelector("img")) { im.innerHTML = `<button class="bt p" id="vretry" style="padding:8px 16px;font-size:13px">${/cancel/i.test(e && e.message) ? "Load full quality" : "Retry"} \u00b7 ${fmt(f.size)}</button>`; im.querySelector("#vretry").onclick = () => { im.innerHTML = '<span class="spn"></span>'; showFull(); }; } } };
     if (!iC.get(f.id)) { const r = await idbGet("f", f.id); if (r && r.b) iC.set(f.id, URL.createObjectURL(r.b)); }
     if (iC.get(f.id)) { showFull(); return; }
     const big = f.size > 1.5e6, btn = `<button class="bt p" id="vfull" style="position:absolute;bottom:14px;left:50%;transform:translateX(-50%);padding:8px 16px;font-size:13px;white-space:nowrap">Load full quality · ${fmt(f.size)}</button>`;
     if (!big) { showFull(); }
     getThumb(f).then((tu) => { const im = ok(); if (!im || iC.get(f.id)) return;
-      if (tu) im.innerHTML = `<img src="${tu}">` + (big ? btn : `<span class="spn" style="position:absolute;bottom:16px;right:16px"></span>`); else if (big) im.innerHTML = btn;
-      const bt = im.querySelector("#vfull"); if (bt) bt.onclick = () => { bt.remove(); const m = ok(); if (m && !m.querySelector("img")) m.innerHTML = '<span class="spn"></span>'; else if (m) m.insertAdjacentHTML("beforeend", '<span class="spn" style="position:absolute;bottom:16px;right:16px"></span>'); showFull(); }; }).catch(() => { const im = ok(); if (im && big && !iC.get(f.id)) { im.innerHTML = btn; im.querySelector("#vfull").onclick = () => { im.innerHTML = '<span class="spn"></span>'; showFull(); }; } });
+      if (tu) im.innerHTML = `<img src="${tu}">` + (big ? btn : ""); else if (big) im.innerHTML = btn;
+      const bt = im.querySelector("#vfull"); if (bt) bt.onclick = () => { bt.remove(); const m = ok(); if (m && !m.querySelector("img")) m.innerHTML = '<span class="spn"></span>'; showFull(); }; }).catch(() => { const im = ok(); if (im && big && !iC.get(f.id)) { im.innerHTML = btn; im.querySelector("#vfull").onclick = () => { im.innerHTML = '<span class="spn"></span>'; showFull(); }; } });
   };
   el.ontouchstart = (e) => { x0 = e.touches[0].clientX; }; el.ontouchend = (e) => { const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 70) { i = Math.max(0, Math.min(l.length - 1, i + (dx < 0 ? 1 : -1))); draw(); } };
   draw();
+}
+/* ---------- pdf viewer ---------- */
+P.zoom = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M21 21l-5-5 M11 8v6 M8 11h6";
+const isPdf = (f) => /pdf/i.test(f.mime || "") || /\.pdf$/i.test(f.name || "");
+let pdfLib;
+const loadPdfLib = async () => { if (!pdfLib) { const [m, w] = await Promise.all([import("pdfjs-dist/build/pdf"), import("pdfjs-dist/build/pdf.worker.min.js?url")]); pdfLib = m; pdfLib.GlobalWorkerOptions.workerSrc = w.default; } return pdfLib; };
+async function pdfViewer(id) {
+  const f = byId(id); closeV();
+  const el = document.createElement("div"); el.className = "vw lt pdv"; document.body.append(el);
+  el.innerHTML = `<div class="row"><button class="vb" data-a="vc" aria-label="Close">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small class="pdm">${fmt(f.size)}</small></div><button class="vb pdz" aria-label="Zoom">${ic("zoom", 20)}</button><button class="vb" data-a="dl:${f.id}" aria-label="Download">${ic("down", 20)}</button></div><div class="pdw"></div><div class="pdc" style="display:none"></div>`;
+  const wrap = el.querySelector(".pdw"), cnt = el.querySelector(".pdc"), meta = el.querySelector(".pdm"), zb = el.querySelector(".pdz"), msg = (t) => { wrap.innerHTML = `<div class="pdx">${t}</div>`; };
+  let doc = null; const mo = new MutationObserver(() => { if (!el.isConnected) { mo.disconnect(); try { doc && doc.destroy(); } catch (e) {} } }); mo.observe(document.body, { childList: true });
+  try {
+    if (f.size > 150e6) { msg("This PDF is too large to preview.<br>Use Download to open it."); return; }
+    const lib = await loadPdfLib(); const buf = await fileBuf(f, "v"); if (!el.isConnected) return;
+    doc = await lib.getDocument({ data: buf }).promise; if (!el.isConnected) { doc.destroy(); return; }
+    const n = doc.numPages, dpr = Math.min(window.devicePixelRatio || 1, 2), ZL = [1, 1.5, 2, 3]; let zoom = 1, cur = 1;
+    const p1 = await doc.getPage(1), v1 = p1.getViewport({ scale: 1 }), r0 = v1.height / v1.width;
+    meta.textContent = `${n} page${n > 1 ? "s" : ""} · ${fmt(f.size)}`;
+    const inner = document.createElement("div"); inner.className = "pdi"; wrap.replaceChildren(inner);
+    const W = () => Math.max(200, (wrap.clientWidth - 24) * zoom), pages = [], vis = new Set();
+    for (let i = 1; i <= n; i++) { const d = document.createElement("div"); d.className = "pdp"; pages.push({ d, i, r: r0, key: "", task: null }); inner.append(d); }
+    const layout = () => { const w = W(); pages.forEach((p) => { p.d.style.width = w + "px"; p.d.style.height = w * p.r + "px"; }); };
+    const render = async (p) => {
+      const key = zoom + "|" + wrap.clientWidth; if (p.key === key) return; p.key = key;
+      try {
+        const pg = await doc.getPage(p.i), w = W(), v0 = pg.getViewport({ scale: 1 }), sc = w / v0.width, vp = pg.getViewport({ scale: sc * dpr });
+        p.r = v0.height / v0.width; p.d.style.height = w * p.r + "px";
+        const c = document.createElement("canvas"); c.width = vp.width; c.height = vp.height; c.style.width = w + "px"; c.style.height = w * p.r + "px";
+        if (p.task) { try { p.task.cancel(); } catch (e) {} }
+        p.task = pg.render({ canvasContext: c.getContext("2d"), viewport: vp }); await p.task.promise;
+        if (p.key === key && vis.has(p)) p.d.replaceChildren(c);
+      } catch (e) { if (!(e && e.name === "RenderingCancelledException")) p.key = ""; }
+    };
+    const io = new IntersectionObserver((es) => es.forEach((e) => { const p = pages[Number(e.target.dataset.i) - 1]; if (e.isIntersecting) { vis.add(p); render(p); } else { vis.delete(p); if (p.task) { try { p.task.cancel(); } catch (x) {} } p.key = ""; p.d.replaceChildren(); } }), { root: wrap, rootMargin: "80% 0px" });
+    pages.forEach((p) => { p.d.dataset.i = p.i; io.observe(p.d); });
+    layout();
+    const upd = () => { const t = wrap.getBoundingClientRect().top + wrap.clientHeight / 3; let c = 1; for (const p of pages) { if (p.d.getBoundingClientRect().top <= t) c = p.i; else break; } cur = c; cnt.textContent = `${cur} / ${n}`; };
+    cnt.style.display = ""; upd(); let raf = 0; wrap.addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(upd); }, { passive: true });
+    const setZoom = (nz, mx, my) => {
+      nz = Math.max(1, Math.min(4, nz)); if (Math.abs(nz - zoom) < 0.01) return;
+      const k = nz / zoom, cx = wrap.scrollLeft + mx, cy = wrap.scrollTop + my; zoom = nz; layout();
+      wrap.scrollLeft = cx * k - mx; wrap.scrollTop = cy * k - my;
+      vis.forEach((p) => { p.key = ""; render(p); }); upd();
+    };
+    zb.onclick = () => { const i = ZL.findIndex((z) => Math.abs(z - zoom) < 0.05), nz = ZL[(i + 1) % ZL.length]; setZoom(nz, wrap.clientWidth / 2, wrap.clientHeight / 2); };
+    let d0 = 0, z0 = 1, ox = 0, oy = 0, s = 1, mx = 0, my = 0;
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    wrap.addEventListener("touchstart", (e) => { if (e.touches.length === 2) { const r = wrap.getBoundingClientRect(); d0 = dist(e.touches); z0 = zoom; s = 1; mx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left; my = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top; ox = wrap.scrollLeft + mx; oy = wrap.scrollTop + my; inner.style.transformOrigin = `${ox}px ${oy}px`; } }, { passive: true });
+    wrap.addEventListener("touchmove", (e) => { if (e.touches.length === 2 && d0) { e.preventDefault(); s = Math.max(1 / z0, Math.min(4 / z0, dist(e.touches) / d0)); inner.style.transform = `scale(${s})`; } }, { passive: false });
+    wrap.addEventListener("touchend", (e) => { if (d0 && e.touches.length < 2) { inner.style.transform = ""; inner.style.transformOrigin = ""; const nz = z0 * s; d0 = 0; s = 1; setZoom(nz, mx, my); } }, { passive: true });
+  } catch (e) {
+    if (!el.isConnected) return;
+    console.warn("pdf view failed", e);
+    msg(e && e.name === "PasswordException" ? "This PDF is password protected.<br>Use Download to open it." : "Preview not available.<br>Use Download to open it.");
+  }
 }
 function details(id) {
   const f = byId(id), ext = (f.name.split(".").pop() || "file").toLowerCase(), el = document.createElement("div"); el.className = "vw lt";
@@ -667,17 +734,17 @@ setInterval(() => { if (vKeyObj && !$("vlt")) vLock(); }, 5000);
 /* ---------- actions ---------- */
 let hold = 0, held = false;
 const act = {
-  tab: (x) => { tab = x; q = ""; if (x !== "photos") sel.clear(); render(); window.scrollTo(0, 0); }, up: () => $("fi").click(), cm: closeM, vc: closeV, rl: () => location.reload(),
+  tab: (x) => { tab = x; q = ""; if (x !== "photos") sel.clear(); render(); window.scrollTo(0, 0); }, up: () => $("fi").click(), cm: closeM, vc: closeV, lcx: () => { if (curLd) { curLd.cx = true; ldHide(curLd); } }, rl: () => location.reload(),
   hx: (x) => { const fn = H.get(Number(x)); if (fn) fn(); }, eye: () => { const i = $("pw"); i.type = i.type === "password" ? "text" : "password"; },
   nf: () => nameD("New folder", "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); folder = n; tab = "files"; render(); status("New files will go into: " + n); }, true),
   rnf: (x) => { const f = byId(x); if (f) renameD(f); }, fv: (x) => toggleFav(Number(x)), fvt: () => { favOnly = !favOnly; render(); }, fva: () => { favOnly = true; cat = ""; folder = ""; q = ""; tab = "files"; render(); },
   cat: (x) => { cat = x; tab = "files"; render(); }, fed: (x) => editFolderD(x), fo: (x) => { folder = x === "~" ? "" : x; render(); },
   sr: () => { tab = "files"; render(); $("q").focus(); }, sw: () => { tab = "files"; render(); status("Tap the share icon on any file"); },
-  op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "audio" ? act.pp(x) : details(x); },
+  op: (x) => { const f = byId(x); f.kind === "photo" ? viewer(x) : f.kind === "audio" ? act.pp(x) : isPdf(f) ? pdfViewer(x) : details(x); },
   sh: (x) => shareSheet([byId(x)]), dl: (x) => download(byId(x)).catch((e) => status(e.message)), rm: (x) => delD([Number(x)]), ab: (x) => albumSheet([Number(x)]), pm: (x) => menu(byId(x)),
   ps: (x) => { pSeg = x; render(); }, al: (x) => { album = album === x ? "" : x; pSeg = "all"; render(); },
   nal: () => nameD("New album", sel.size ? `Add ${sel.size} selected item${sel.size > 1 ? "s" : ""} to this album` : "", (n, c, col) => { setCol(n, col); ex.add(n); saveEx(); c && sel.size ? toFolder([...sel], n) : render(); }, true),
-  ph: (x) => { if (held) { held = false; return; } if (sel.size) { sel.has(Number(x)) ? sel.delete(Number(x)) : sel.add(Number(x)); render(); } else { const f = byId(x); f.kind === "photo" ? viewer(x) : details(x); } },
+  ph: (x) => { if (held) { held = false; return; } if (sel.size) { sel.has(Number(x)) ? sel.delete(Number(x)) : sel.add(Number(x)); render(); } else { const f = byId(x); f.kind === "photo" ? viewer(x) : isPdf(f) ? pdfViewer(x) : details(x); } },
   ssh: () => shareSheet([...sel].map(byId)), sdl: () => [...sel].map(byId).forEach(download), sab: () => albumSheet([...sel]), srm: () => delD([...sel]), scl: () => { sel.clear(); render(); },
   as: (x) => { aSeg = x; curPl = ""; render(); }, pl: (x) => { curPl = x; render(); }, plb: () => { curPl = ""; render(); },
   npl: () => nameD("New playlist", "", (n) => { exP.add(n); saveEx(); render(); }),
