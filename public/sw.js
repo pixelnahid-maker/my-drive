@@ -1,4 +1,4 @@
-const V = "md-v2", SHELL = ["/", "/manifest.webmanifest", "/icon-192.png"];
+const V = "md-v3", SHELL = ["/", "/manifest.webmanifest", "/icon-192.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener("fetch", (e) => {
@@ -16,8 +16,9 @@ self.addEventListener("fetch", (e) => {
   e.respondWith(caches.match(r).then((hit) => hit || fetch(r).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(V).then((c) => c.put(r, cp)); } return res; })));
 });
 
-/* video streaming: the <video> tag asks for byte ranges, the open page fetches them from Telegram and sends them back through a MessageChannel */
-const VCAP = 2 * 1024 * 1024;
+/* video streaming: the <video> tag asks for byte ranges, the open page fetches them from Telegram and sends them back part by part through a MessageChannel;
+   the answer is a stream, so the first bytes reach the player as soon as the first part arrives */
+const VCAP = 16 * 1024 * 1024;
 async function vstream(e, u) {
   const id = Number(u.pathname.split("/")[2]), size = Number(u.searchParams.get("s")) || 0, type = u.searchParams.get("t") || "video/mp4";
   if (!id || !size) return new Response("bad request", { status: 400 });
@@ -28,12 +29,14 @@ async function vstream(e, u) {
   let cl = e.clientId ? await self.clients.get(e.clientId) : null;
   if (!cl) { const all = await self.clients.matchAll({ type: "window" }); cl = all.find((c) => c.visibilityState === "visible") || all[0]; }
   if (!cl) return new Response("no page", { status: 503 });
-  const buf = await new Promise((res, rej) => {
-    const ch = new MessageChannel(), t = setTimeout(() => rej(new Error("timeout")), 90000);
-    ch.port1.onmessage = (ev) => { clearTimeout(t); ev.data && ev.data.buf ? res(ev.data.buf) : rej(new Error((ev.data && ev.data.err) || "failed")); };
-    cl.postMessage({ t: "vs", id, start, end }, [ch.port2]);
-  }).catch(() => null);
-  if (!buf || !buf.byteLength) return new Response("could not read", { status: 502 });
-  const last = start + buf.byteLength - 1;
-  return new Response(buf, { status: 206, headers: { "Content-Type": type, "Content-Length": String(buf.byteLength), "Content-Range": "bytes " + start + "-" + last + "/" + size, "Accept-Ranges": "bytes", "Cache-Control": "no-store" } });
+  const ch = new MessageChannel(); let fin, wd; const fp = new Promise((r) => { fin = r; }); e.waitUntil(fp);
+  const body = new ReadableStream({
+    start(c) {
+      const arm = () => { clearTimeout(wd); wd = setTimeout(() => { try { c.error(new Error("timeout")); } catch (x) {} fin(); }, 60000); }; arm();
+      ch.port1.onmessage = (ev) => { const d = ev.data || {}; try { arm(); if (d.buf) c.enqueue(new Uint8Array(d.buf)); else if (d.done) { clearTimeout(wd); c.close(); fin(); } else { clearTimeout(wd); c.error(new Error(d.err || "failed")); fin(); } } catch (x) { fin(); } };
+      cl.postMessage({ t: "vs", id, start, end }, [ch.port2]);
+    },
+    cancel() { clearTimeout(wd); try { ch.port1.postMessage({ cx: 1 }); } catch (x) {} fin(); }
+  });
+  return new Response(body, { status: 206, headers: { "Content-Type": type, "Content-Length": String(end - start + 1), "Content-Range": "bytes " + start + "-" + end + "/" + size, "Accept-Ranges": "bytes", "Cache-Control": "no-store" } });
 }

@@ -709,25 +709,35 @@ async function vsPart(f, i) { /* one 512 KB part of a file; small memory cache +
     const wp = warmLanes(fdc), lanes = laneMap.get(fdc); let wd = false; wp.finally(() => { wd = true; });
     const t0 = Date.now(); while (!lanes.length && !wd && Date.now() - t0 < 25000) await sleep(40);
     if (!lanes.length) { laneP.delete(fdc); laneMap.delete(fdc); throw new Error("no connection to DC" + fdc); }
-    const LL = lanes.filter((x) => x.c !== client), L2 = LL.length ? LL : lanes, l = L2[i % L2.length]; let r;
-    try { r = await withT(l.c.invoke(req(), l.dd), 30000, "video part"); }
-    catch (e) { const alt = lanes.find((x) => x !== l); if (!alt) throw e; r = await withT(alt.c.invoke(req(), alt.dd), 45000, "video part"); }
+    let r = await WKget(d, fdc, i * VCH, VCH);
+    if (!r) {
+      const pick = (ex) => { const LL = lanes.filter((x) => x.c !== client && x !== ex), L2 = LL.length ? LL : lanes.filter((x) => x !== ex); return (L2.length ? L2 : lanes).reduce((x, y) => ((y.n || 0) < (x.n || 0) ? y : x)); }; /* least busy connection */
+      const run = (l, ms) => { l.n = (l.n || 0) + 1; return withT(l.c.invoke(req(), l.dd), ms, "video part").finally(() => { l.n--; }); };
+      const l = pick(null);
+      try { r = await run(l, 8000); } catch (e) { console.warn("slow/failed part", i, e); r = await run(pick(l), 40000); } /* a slow connection is abandoned after 8 s */
+    }
     if (!r.bytes) throw new Error("redirect");
     const u = new Uint8Array(r.bytes.length); u.set(r.bytes); return u;
   })();
   vFly.set(k, p);
   try { const u = await p; vPart.set(k, u); while (vPart.size > 48) vPart.delete(vPart.keys().next().value); return u; } finally { vFly.delete(k); }
 }
-async function vsRange(f, start, end) {
-  const a = Math.floor(start / VCH), b = Math.floor(end / VCH), n = Math.ceil(f.size / VCH);
-  const ps = await Promise.all(Array.from({ length: b - a + 1 }, (_, j) => vsPart(f, a + j)));
-  for (let j = 1; j <= 2; j++) if (b + j < n) vsPart(f, b + j).catch(() => {}); /* read ahead */
-  const out = new Uint8Array(ps.reduce((x, y) => x + y.length, 0)); let o = 0; for (const x of ps) { out.set(x, o); o += x.length; }
-  const s0 = start - a * VCH; return out.slice(s0, s0 + (end - start + 1));
+function vsStream(f, start, end, send, ctl) { /* sends the bytes part by part, in order, while up to W parts are being fetched in parallel */
+  const a = Math.floor(start / VCH), b = Math.floor(end / VCH), n = Math.ceil(f.size / VCH), W = Math.max(4, Math.min(Number(SP.d) || 8, 12)), got = new Map(); let nx = a, em = a, dead = false;
+  return new Promise((res, rej) => {
+    const fin = (e) => { if (dead) return; dead = true; e ? rej(e) : res(); };
+    const pump = () => { while (!dead && nx <= b && nx - em < W) { const i = nx++; vsPart(f, i).then((u) => { got.set(i, u); flush(); }, (e) => fin(e)); } };
+    const flush = () => { if (dead) return; if (ctl.cx) return fin();
+      while (got.has(em)) { const u = got.get(em); got.delete(em); const s0 = em === a ? start - a * VCH : 0, e0 = em === b ? end - b * VCH + 1 : u.length; send(u.slice(s0, e0)); em++; }
+      if (em > b) { for (let j = 1; j <= 4; j++) if (b + j < n) vsPart(f, b + j).catch(() => {}); return fin(); } /* read ahead for the next request */
+      pump(); };
+    pump();
+  });
 }
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", async (ev) => {
-  const m = ev.data; if (!m || m.t !== "vs" || !ev.ports[0]) return; const port = ev.ports[0];
-  try { const f = byId(m.id) || trash.find((x) => x.id === m.id); if (!f) throw new Error("File not found"); const u = await vsRange(f, m.start, m.end); port.postMessage({ buf: u.buffer }, [u.buffer]); }
+  const m = ev.data; if (!m || m.t !== "vs" || !ev.ports[0]) return; const port = ev.ports[0], ctl = { cx: false };
+  port.onmessage = (x) => { if (x.data && x.data.cx) ctl.cx = true; };
+  try { const f = byId(m.id) || trash.find((x) => x.id === m.id); if (!f) throw new Error("File not found"); await vsStream(f, m.start, m.end, (u) => port.postMessage({ buf: u.buffer }, [u.buffer]), ctl); if (!ctl.cx) port.postMessage({ done: 1 }); }
   catch (e) { port.postMessage({ err: errText(e) }); }
 });
 function videoViewer(id) {
@@ -735,6 +745,7 @@ function videoViewer(id) {
   const el = document.createElement("div"); el.className = "vw vp"; document.body.append(el);
   const mime = /quicktime/i.test(f.mime || "") ? "video/mp4" : (f.mime || "video/mp4");
   el.innerHTML = `<div class="row"><button class="vb" data-a="vc">${ic("back", 19)}</button><div class="f1"><b>${esc(f.name)}</b><small>${dlabel(f.date)} \u00b7 ${fmt(f.size)}${f.dur ? " \u00b7 " + fmtT(f.dur) : ""}</small></div><button class="vb" data-a="pm:${f.id}">${ic("dots", 20)}</button></div><div class="im vpl" id="vpl"><video id="vvid" controls playsinline preload="metadata"></video></div><div class="vbar">${[["share", "Share", "sh"], ["down", "Download", "dl"], ["fplus", "Album", "ab"], ["trash", "Delete", "rm"]].map(([n, t, a]) => `<button data-a="${a}:${f.id}">${ic(n, 21)}${t}</button>`).join("")}</div>`;
+  ready(f).then((g) => { const d = g.msg && g.msg.media && g.msg.media.document; if (d) warmLanes(d.dcId); }).catch(() => {}); /* connect before the first byte is asked for */
   const v = el.querySelector("video"), box = el.querySelector("#vpl"); let mode = "", bad = false;
   const fail = (t) => { if (!el.isConnected) return; box.innerHTML = `<div class="pdx">${t}<br>Use Download to open it.</div>`; };
   const asBlob = async () => { mode = "blob"; try { const bl = new Blob([await fileBuf(f, "v")], { type: mime }); if (!el.isConnected) return; const u = URL.createObjectURL(bl); el.dataset.u = u; v.src = u; v.play().catch(() => {}); } catch (e) { if (el.isConnected && !/cancel/i.test((e && e.message) || "")) fail("Could not load this video."); } };

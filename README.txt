@@ -1,3 +1,5 @@
+v23: smoother video. The player now gets a continuous stream (up to 12 parts of 512KB fetched in parallel, in order) instead of one small request at a time, picks the least busy connection for every part, gives up on a slow connection after 8 s and retries on another, stops fetching when you seek/close, keeps reading ahead, and connects as soon as the player opens.
+
 v22: video play. Tap a video (Videos tab, Photos grid or Files) to open the player. It STREAMS: the service worker (public/sw.js) catches the player's range requests and the page reads only the needed 512 KB parts from Telegram, so it starts quickly and seeking works. If the service worker is not active yet (first visit) or streaming fails, the whole file is loaded first and then played. Browsers play mp4/m4v/mov (H.264) and webm; mkv/avi cannot be played (use Download). New video uploads now get a thumbnail, duration and size (made in the browser); videos uploaded before v22 keep the plain icon.
 
 My Drive (Telegram cloud) - web app
